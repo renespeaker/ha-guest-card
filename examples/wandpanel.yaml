@@ -1,0 +1,159 @@
+# Beispiel: Gäste-Ansicht fürs Wall Panel (1280 × 1024), Karte direkt als Ansichtstyp. Haus, Namen und Nummern sind ausgedacht.
+# Einfügen: Ansicht bearbeiten → ⋮ → In YAML bearbeiten. Dazu gehört das Paket examples/paket.yaml.
+# Maße in Metern: x von links nach rechts, y von hinten nach vorn (nicht „y:“ schreiben, HA macht daraus 'true').
+# Telefonnummern, PIN und Uhrzeiten immer in Anführungszeichen. Alle Schlüssel stehen in der README.
+type: "custom:ha-guest-card"
+title: Gäste
+path: gaeste
+icon: "mdi:account-heart"
+home_path: /dashboard-monitor/start
+pin: "2580"
+guests:
+  - {name: Oma, until: "morgen 10:00", automatic: false}
+  - {name: Opa, until: "morgen 10:00", automatic: false}
+  - {name: Mia, kids: true, until: "23:00"}
+  - {name: Gast, anonymous: true}
+until:
+  - "18:00"
+  - "20:00"
+  - "23:00"
+  - "morgen 10:00"
+  - offen
+parents:
+  - {id: anna, name: Anna, role: Mama, phone: 0171 3920011, answer: input_text.gaeste_antwort_anna}
+  - {id: tom, name: Tom, role: Papa, phone: 0171 3920022, answer: input_text.gaeste_antwort_tom}
+wifi:
+  ssid: Gastnetz
+  password: willkommen-bei-uns
+floors:
+  - name: Unten
+    here: [4.4, 7.4]
+    rooms:
+      - {name: Wohnen, from: [0, 0], to: [8.4, 4.4]}
+      - {name: Küche, from: [0, 4.4], to: [3.4, 8]}
+      - {name: Flur, from: [3.4, 4.4], to: [5.6, 11]}
+      - {name: Vorrat, from: [5.6, 4.4], to: [8.4, 6.4]}
+      - {name: Technik, from: [5.6, 6.4], to: [8.4, 8.8]}
+      - {name: Gäste-Bad, from: [5.6, 8.8], to: [8.4, 11]}
+      - {name: Gästezimmer, from: [0, 8], to: [3.4, 11]}
+  - name: Oben
+    level: 2.9
+    prefix: Treppe hoch
+    here: [4.4, 6]
+    here_name: Treppe
+    rooms:
+      - {name: Zimmer Ben, from: [0, 0], to: [4.2, 4.4]}
+      - {name: Zimmer Lea, from: [4.2, 0], to: [8.4, 4.4]}
+      - {name: Flur, from: [3.4, 4.4], to: [5.6, 8]}
+      - {name: Eltern, from: [0, 4.4], to: [3.4, 11]}
+      - {name: Bad, from: [5.6, 4.4], to: [8.4, 11]}
+      - {name: Ankleide, from: [3.4, 8], to: [5.6, 11]}
+pins:
+  - {name: Terrasse, entity: light.terrasse, pos: [6.9, -0.3]}
+  - name: Rollo Terrasse
+    entity:
+      - cover.terrasse_links
+      - cover.terrasse_rechts
+    pos: [2.8, 1]
+  - {name: Küche, entity: cover.kueche, pos: [0.7, 5.8]}
+  - {name: Gästezimmer, entity: cover.gaestezimmer, pos: [1.3, 10.9]}
+  - {name: Gäste-Bad, entity: cover.gaestebad, pos: [6.9, 10.4]}
+guest_room:
+  name: Gästezimmer
+  title: Gästezimmer (Home-Office)
+  cover: cover.gaestezimmer
+  automatic: input_boolean.rollo_automatik_gaestezimmer
+  close_time: "23:00"
+glare:
+  covers:
+    - cover.terrasse_links
+    - cover.terrasse_rechts
+  position: 50
+dusk:
+  covers:
+    - cover.terrasse_links
+    - cover.terrasse_rechts
+    - cover.kueche
+    - cover.gaestebad
+    - cover.gaestezimmer
+  lights:
+    - light.terrasse
+  text: "Rollos zu, Terrasse hell"
+evening_light:
+  name: Licht Ben
+  entity: light.ben
+door:
+  camera: camera.haustuer
+  talk: true
+  open: button.haustuer_oeffnen
+catalog:
+  - {name: Gläser und Tassen, room: Küche, floor: Unten, pos: [0.6, 5.2], icon: cup, hint: Schrank neben der Spüle, quick: "Küche, neben der Spüle"}
+  - {name: Teller und Besteck, room: Küche, floor: Unten, pos: [2.4, 5.6], icon: food, hint: Schubladen in der Insel, way: [[4, 6.8], [3.2, 6], [2.7, 5.8]]}
+  - {name: Getränke, room: Küche, floor: Unten, pos: [0.7, 7.1], icon: drop, hint: Kühlschrank, quick: Kühlschrank}
+  - {name: Verbandskasten, room: Küche, floor: Unten, pos: [2.2, 7.3], icon: aid, hint: "Hoher Schrank, unterstes Fach", quick: "Küche, unten links"}
+  - {name: Toilette, room: Gäste-Bad, floor: Unten, pos: [7, 9.8], icon: wc, hint: Tür neben der Haustür, quick: neben der Haustür}
+  - {name: "Vorrat: Essen und Trinken", room: Vorrat, floor: Unten, pos: [7, 5.4], icon: food, hint: Regal rechts}
+  - {name: Stromkasten, room: Technik, floor: Unten, pos: [6.2, 7.6], icon: bolt, hint: Schrank an der Wand}
+  - {name: Wasser abstellen, room: Technik, floor: Unten, pos: [7.8, 7.7], icon: drop, hint: Roter Hebel}
+  - {name: Handtücher, room: Bad, floor: Oben, pos: [6.3, 6], icon: box, hint: Regal neben der Tür}
+  - {name: Fieberthermometer, room: Bad, floor: Oben, pos: [7.6, 9], icon: aid, hint: Schublade am Waschtisch}
+  - {name: Bettwäsche, room: Ankleide, floor: Oben, pos: [4.4, 10], icon: box, hint: "Linke Schrankreihe, oben"}
+  - {name: Wechselsachen Ben, room: Zimmer Ben, floor: Oben, pos: [2, 2.4], icon: heart, hint: "Kommode, zweite Schublade"}
+emergency:
+  address: "Musterweg 1, 12345 Musterstadt"
+  address_short: "Musterweg 1, Musterstadt"
+  poison:
+    number: 0221 4710555
+    name: Giftnotruf
+    text: "etwas verschluckt · Tag und Nacht"
+  numbers:
+    - {name: Kinderarzt, text: "Praxis Dr. Muster · Mo bis Fr 8 bis 12 Uhr", number: 0221 4710112, icon: heart}
+    - {name: Kinderzahnarzt, text: "Praxis Dr. Beispiel · Mo bis Fr 9 bis 17 Uhr", number: 0221 4710334, icon: okc}
+    - {name: Ärztlicher Notdienst, text: "wenn die Praxis zu ist · Tag und Nacht", number: 116 117, icon: phone}
+    - {name: Kinder-Notaufnahme, text: "Musterklinik, Eingang B", number: 0221 4710778, icon: heart}
+    - {name: Apotheken-Notdienst, text: vom Festnetz 0800 00 22833, number: "22833", icon: aid}
+    - {name: "Gasgeruch, Strom oder Wasser", text: "bei Gasgeruch erst raus, dann draußen anrufen", number: 0221 4710990, icon: bolt}
+kids:
+  evening_from: "18:00"
+  plan:
+    - time: "13:30"
+      text: Lea kommt aus der Schule
+      days:
+        - mo
+        - di
+        - mi
+        - do
+        - fr
+    - time: "15:00"
+      text: Ben abholen
+      days:
+        - mo
+        - di
+        - mi
+        - do
+        - fr
+    - {time: "16:00", text: Hausaufgaben mit Lea}
+    - {time: "17:30", text: Abendbrot}
+  evening:
+    - title: Abendbrot
+      time: "18:00"
+      done: Fertig gegessen
+      steps:
+        - Hände waschen
+        - {text: Tisch decken, hint: alle helfen mit}
+    - title: Ben ins Bett
+      time: "19:00"
+      done: Ben schläft
+      notify: true
+      steps:
+        - Zähne putzen
+        - {text: Buch vorlesen, hint: höchstens zwei}
+        - {text: Nachtlicht an, hint: Tür einen Spalt offen}
+    - title: Lea ins Bett
+      time: "20:15"
+      done: Lea schläft
+      notify: true
+      steps:
+        - Zähne putzen
+        - {text: Selbst lesen, hint: "bis 20:30"}
+cards: []
