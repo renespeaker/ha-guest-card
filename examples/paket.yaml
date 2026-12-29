@@ -1,0 +1,209 @@
+# Gäste-Karte: Helfer, Mitteilungen und Automatiken als ein Paket. Namen sind ausgedacht (Anna, Tom).
+#
+# Einbauen:
+#   1. Datei als gaeste_modus.yaml in den Ordner packages/ neben configuration.yaml legen.
+#   2. configuration.yaml braucht unter „homeassistant:“ die Zeile   packages: !include_dir_merge_named packages/
+#      (Mit !include_dir_named die erste Zeile „gaeste_modus:“ weglassen und alles zwei Zeichen nach links rücken.)
+#   3. Bei script → gaeste_an_handys die eigenen Handys eintragen. Die Namen stehen unter
+#      Entwicklerwerkzeuge → Aktionen und beginnen mit notify.mobile_app_
+#   4. Entwicklerwerkzeuge → YAML → Konfiguration prüfen, dann Home Assistant neu starten.
+
+gaeste_modus:
+  input_boolean:
+    gaeste_modus:
+      name: Gäste-Modus
+      icon: mdi:account-heart
+    rollo_automatik_gaestezimmer:
+      name: Rollo-Automatik Gästezimmer
+      icon: mdi:roller-shade
+
+  input_text:
+    gaeste_daten:                    # wer da ist und was er darf, schreibt die Karte
+      name: Gäste, Auswahl
+      max: 255
+    gaeste_haken:                    # abgehakte Schritte von heute, schreibt die Karte
+      name: Gäste, Häkchen
+      max: 255
+    gaeste_antwort_anna:             # je Elternteil einer, Ende = id aus der Karte
+      name: Gäste, Antwort Anna
+      max: 100
+    gaeste_antwort_tom:
+      name: Gäste, Antwort Tom
+      max: 100
+
+  input_datetime:
+    gaeste_ende:
+      name: Gäste-Modus endet
+      has_date: true
+      has_time: true
+
+  script:
+    # ---------- diese drei ruft die Karte auf ----------
+    gaeste_rueckruf:
+      alias: Gäste, um Rückruf bitten
+      mode: parallel
+      fields:
+        person: {description: id des Elternteils, example: anna}
+        text: {description: Text der Mitteilung}
+      sequence:
+        - action: input_text.set_value
+          target: {entity_id: "input_text.gaeste_antwort_{{ person }}"}
+          data: {value: ""}
+        - action: script.gaeste_an_handys
+          data: {art: rueckruf, nur: "{{ person }}", text: "{{ text }}"}
+        # Erst jetzt zeigt das Panel „Gesendet“, außer die Antwort war schneller
+        - condition: template
+          value_template: "{{ states('input_text.gaeste_antwort_' ~ person) in ['', 'unknown'] }}"
+        - action: input_text.set_value
+          target: {entity_id: "input_text.gaeste_antwort_{{ person }}"}
+          data: {value: gesendet}
+
+    gaeste_notfall:
+      alias: Gäste, Notfall
+      mode: parallel
+      fields:
+        text: {description: Text der Mitteilung}
+      sequence:
+        - action: script.gaeste_an_handys
+          data: {art: notfall, nur: "", text: "{{ text }}"}
+
+    gaeste_info:
+      alias: Gäste, kurze Nachricht
+      mode: parallel
+      fields:
+        text: {description: Text der Mitteilung}
+      sequence:
+        - action: script.gaeste_an_handys
+          data: {art: info, nur: "", text: "{{ text }}"}
+
+    # ---------- HIER die eigenen Handys eintragen: je Handy ein Block ----------
+    # Alle gleichzeitig: Fehlt ein Handy, bekommen die anderen die Mitteilung trotzdem,
+    # und das Panel sagt, dass nicht alle erreicht wurden.
+    gaeste_an_handys:
+      alias: Gäste, an die Handys
+      mode: parallel
+      max: 20
+      sequence:
+        - parallel:
+            - action: script.gaeste_senden
+              data: {handy: notify.mobile_app_iphone_anna, person: anna, art: "{{ art }}", nur: "{{ nur }}", text: "{{ text }}"}
+            - action: script.gaeste_senden
+              data: {handy: notify.mobile_app_iphone_tom, person: tom, art: "{{ art }}", nur: "{{ nur }}", text: "{{ text }}"}
+
+    # ---------- ab hier nichts ändern ----------
+    gaeste_senden:
+      alias: Gäste, ein Handy benachrichtigen
+      mode: parallel
+      max: 50
+      sequence:
+        - condition: template
+          value_template: "{{ nur in ['', person] }}"
+        - variables:
+            uhr: "{{ now().strftime('%H:%M') }}"
+        - choose:
+            - conditions: "{{ art == 'notfall' }}"
+              sequence:
+                - action: "{{ handy }}"
+                  data:
+                    title: NOTFALL zu Hause
+                    message: "{{ text }} (Wandpanel, {{ uhr }} Uhr)"
+                    data:
+                      tag: gaeste-notfall
+                      push:                # laut, auch bei „Nicht stören“ und stumm geschaltetem iPhone
+                        interruption-level: critical
+                        sound: {name: default, critical: 1, volume: 1.0}
+                      actions:
+                        - {action: "GAST_SOFORT_{{ person }}", title: Ich rufe sofort an}
+            - conditions: "{{ art == 'rueckruf' }}"
+              sequence:
+                - action: "{{ handy }}"
+                  data:
+                    title: "{{ text }}"
+                    message: "Vom Wandpanel, {{ uhr }} Uhr"
+                    data:
+                      tag: "gaeste-rueckruf-{{ person }}"
+                      push: {interruption-level: time-sensitive}
+                      actions:
+                        - {action: "GAST_JA_{{ person }}", title: Ich rufe gleich an}
+                        - {action: "GAST_NEIN_{{ person }}", title: Kann gerade nicht}
+          default:
+            - action: "{{ handy }}"
+              data:
+                title: "{{ text }}"
+                message: "Vom Wandpanel, {{ uhr }} Uhr"
+                data: {tag: gaeste-info}
+
+  automation:
+    - id: gaeste_antwort_ans_panel
+      alias: Gäste, Antwort vom Handy ans Panel
+      mode: parallel
+      triggers:
+        - trigger: event
+          event_type: mobile_app_notification_action
+      conditions:
+        - condition: template
+          value_template: "{{ trigger.event.data.action | default('') is match('GAST_(JA|NEIN|SOFORT)_') }}"
+      actions:
+        - variables:
+            teile: "{{ trigger.event.data.action.split('_', 2) }}"
+        - action: input_text.set_value
+          target: {entity_id: "input_text.gaeste_antwort_{{ teile[2] }}"}
+          data:
+            value: "{{ {'JA': 'Ich rufe gleich an', 'NEIN': 'Kann gerade nicht', 'SOFORT': 'Ich rufe sofort an'}[teile[1]] }}"
+
+    - id: gaeste_modus_zeit_um
+      alias: Gäste, Modus endet zur eingestellten Zeit
+      mode: single
+      triggers:
+        - trigger: time
+          at: input_datetime.gaeste_ende
+        - trigger: homeassistant
+          event: start
+        - trigger: time_pattern      # fängt ein verpasstes Ende nach
+          minutes: "/5"
+      conditions:
+        - condition: state
+          entity_id: input_boolean.gaeste_modus
+          state: "on"
+        - condition: template
+          value_template: "{{ (states('input_datetime.gaeste_ende') | as_datetime | as_local if states('input_datetime.gaeste_ende') not in ['unknown', 'unavailable'] else now() + timedelta(days=1)) <= now() }}"
+      actions:
+        - action: input_boolean.turn_off
+          target: {entity_id: input_boolean.gaeste_modus}
+
+    # Ohne Gäste ist die Rollo-Automatik immer an, alte Antworten verschwinden
+    - id: gaeste_modus_aufraeumen
+      alias: Gäste, nach dem Besuch aufräumen
+      mode: single
+      triggers:
+        - trigger: state
+          entity_id: input_boolean.gaeste_modus
+          to: "off"
+        - trigger: homeassistant
+          event: start
+      conditions:
+        - condition: state
+          entity_id: input_boolean.gaeste_modus
+          state: "off"
+      actions:
+        - action: input_boolean.turn_on
+          target: {entity_id: input_boolean.rollo_automatik_gaestezimmer}
+        - action: input_text.set_value
+          target:
+            entity_id: [input_text.gaeste_antwort_anna, input_text.gaeste_antwort_tom]
+          data: {value: ""}
+
+    # Beispiel: das Rollo im Gästezimmer fährt nur, wenn die Rollo-Automatik an ist
+    - id: gaeste_rollo_abends_zu
+      alias: Gästezimmer, Rollo um 23 Uhr zu
+      mode: single
+      triggers:
+        - trigger: time
+          at: "23:00:00"
+      conditions:
+        - condition: state
+          entity_id: input_boolean.rollo_automatik_gaestezimmer
+          state: "on"
+      actions:
+        - action: cover.close_cover
+          target: {entity_id: cover.gaestezimmer}
