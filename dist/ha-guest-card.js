@@ -553,12 +553,24 @@ function pictureUrl(pic, now, sun) {
   return '';
 }
 
-return { esc, list, pad, hhmm, ymd, clock, ENTITIES, SCRIPTS, RIGHTS, normalize, val, alive, readMode, modeData, untilOptions, untilValue, isCover, pinState, sceneCalls, autoText, join, greeting, messages, dial, wifiCode, answer, dayKey, readTicks, writeTicks, isEvening, parseEvent, planCalendars, planToday, eveningNow, projection, floorFrame, WALL, seasonOf, pictureUrl };
+/**
+ * Seite des Namensschilds am markierten Punkt: 'l' = Schild läuft nach rechts, 'r' = nach links.
+ * Gewinnt die Seite, auf der weniger verdeckt wird, sonst die mit mehr Platz. others: [x, y, halbe Breite].
+ */
+function labelSide([x, y], text, others, width) {
+  const w = 44 + String(text).length * 10;
+  const hits = (a, b) => (a < 4 || b > width - 4 ? 99 : 0) + others.filter(([ox, oy, r]) => Math.abs(oy - y) < 32 && ox + r > a && ox - r < b).length;
+  const right = hits(x - 18, x - 18 + w);
+  const left = hits(x + 18 - w, x + 18);
+  return left < right || (left === right && x > width / 2) ? 'r' : 'l';
+}
+
+return { esc, list, pad, hhmm, ymd, clock, ENTITIES, SCRIPTS, RIGHTS, normalize, val, alive, readMode, modeData, untilOptions, untilValue, isCover, pinState, sceneCalls, autoText, join, greeting, messages, dial, wifiCode, answer, dayKey, readTicks, writeTicks, isEvening, parseEvent, planCalendars, planToday, eveningNow, projection, floorFrame, WALL, seasonOf, pictureUrl, labelSide };
 })();
 const { qrSvg } = mod_qr;
-const { esc, list, hhmm, RIGHTS, WALL, normalize, val, alive, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, parseEvent, eveningNow, floorFrame, pictureUrl, } = mod_logic;
+const { esc, list, hhmm, RIGHTS, WALL, normalize, val, alive, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, labelSide, parseEvent, eveningNow, floorFrame, pictureUrl, } = mod_logic;
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const HW = 764; // Hausfläche
@@ -646,10 +658,10 @@ h3 span{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:600;fo
 .pin.off{opacity:.75}
 .pin.me{background:#16202A;color:#fff;height:40px;padding:0 16px;pointer-events:none}
 :host([data-theme="dark"]) .pin.me{background:#E8EEF2;color:#16202A}
-.pin.big{background:#F2B544;font-size:19px;z-index:3}
-.pin.big.l{transform:translate(-27px,-50%)}
-.pin.big.r{transform:translate(calc(-100% + 27px),-50%);flex-direction:row-reverse;padding:0 6px 0 16px}
-.pin.big u{background:#fff}
+.pin.big{background:#F2B544;font-size:17px;height:36px;padding:0 14px 0 4px;gap:8px;z-index:3}
+.pin.big.l{transform:translate(-18px,-50%)}
+.pin.big.r{transform:translate(calc(-100% + 18px),-50%);flex-direction:row-reverse;padding:0 4px 0 14px}
+.pin.big u{background:#fff;width:28px;height:28px;font-size:14px}
 .tip{position:absolute;left:16px;bottom:16px;background:#fffffff0;color:#16202A;border-radius:10px;padding:10px 16px;font-weight:600;font-size:15px;z-index:2}
 .rz{display:flex;align-items:center;gap:16px;line-height:1.3;width:100%}
 .rz b{display:block;font-size:17px}
@@ -660,7 +672,9 @@ h3 span{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:600;fo
 .on>.tg:after{left:25px}
 .rz.am{position:absolute;right:16px;bottom:16px;width:auto;z-index:2;background:#fffffff5;color:#16202A;border-radius:12px;padding:12px 16px}
 .rz.am em{color:#55626E}
-.nd{position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:#fff;color:#16202A;font-weight:700;font-size:17px;display:grid;place-items:center;box-shadow:0 2px 8px #0006;z-index:2}
+.nd{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:#fff;color:#16202A;font-weight:700;font-size:14px;display:grid;place-items:center;box-shadow:0 1px 5px #0006;z-index:2}
+.nd:after{content:"";position:absolute;inset:-8px;border-radius:50%}
+.nd~.pin.me{height:30px;padding:0 12px;font-size:14px}
 .et{position:absolute;right:16px;top:16px;z-index:3;background:#fffffff5;border-radius:12px;padding:5px;display:grid;gap:4px;color:#16202A;font-weight:700;font-size:16px}
 .et button{min-width:92px;padding:0 12px;height:46px;display:grid;place-items:center;border-radius:9px}
 .et .on{background:#16202A;color:#fff}
@@ -1162,11 +1176,15 @@ class HaGuestCard extends HTMLElement {
         mark += `<polygon points="${[[a, b], [x, b], [x, front], [a, front]].map((q) => P(q).join(',')).join(' ')}" fill="#F2B544" opacity=".42"/>`;
       }
       if (here && cur.way.length) mark += `<path d="M${cur.way.map((q) => P(q).join(' ')).join('L')}" fill="none" stroke="#F2B544" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 17"/>`;
+      const spot = (e) => (e.floor === fi && e.pos ? f.at(...e.pos, fl.picture ? e.z : 0) : null);
+      const others = c.catalog.filter((e) => e !== cur).map(spot).filter(Boolean).map(([x, y]) => [x, y, 14]);
+      if (fl.here) others.push([...f.at(fl.here[0], fl.here[1], fl.picture ? 1 : 0), 56]);
       const dots = c.catalog.map((e, i) => {
-        if (e.floor !== fi || !e.pos) return '';
-        const [x, y] = P([...e.pos, fl.picture ? e.z : 0]);
+        const q = spot(e);
+        if (!q) return '';
+        const [x, y] = q.map((v) => v.toFixed(1));
         const at = `style="left:${x}px;top:${y}px"`;
-        return i === N ? `<div class="pin big ${x > HW / 2 ? 'r' : 'l'}" ${at}><u>${i + 1}</u><div>${esc(e.name)}</div></div>` : `<button class="nd" ${at} data-act="wo" data-i="${i}" aria-label="${esc(e.name)}">${i + 1}</button>`;
+        return i === N ? `<div class="pin big ${labelSide(q, e.name, others, HW)}" ${at}><u>${i + 1}</u><div>${esc(e.name)}</div></div>` : `<button class="nd" ${at} data-act="wo" data-i="${i}" aria-label="${esc(e.name)}">${i + 1}</button>`;
       }).join('');
       const floors = c.floors.length > 1 ? `<div class="et">${c.floors.map((x, i) => ({ x, i })).reverse().map(({ x, i }) => `<button class="${i === fi ? 'on' : ''}" data-act="floor" data-i="${i}">${esc(x.name)}</button>`).join('')}</div>` : '';
       haus = `<section class="c haus">${html}${fl.picture ? '<div class="dim"></div>' : ''}<svg width="${HW}" height="${HH}" style="z-index:1">${mark}</svg>${dots}${this._here(fl, f)}${floors}

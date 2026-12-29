@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalize, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, parseEvent, eveningNow, floorFrame, pictureUrl, clock, seasonOf } from '../src/logic.js';
+import { normalize, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, parseEvent, eveningNow, floorFrame, pictureUrl, clock, seasonOf, labelSide } from '../src/logic.js';
 import { qrMatrix } from '../src/qr.js';
 import { CONFIG, NOW, EVENING, MIA, CALENDARS, HOLIDAY, states } from './fixture.mjs';
 
@@ -124,4 +124,12 @@ test('Fehler in der Konfiguration verständlich melden', () => {
   assert.throws(() => normalize({ pins: [{ entity: 'cover.a', pos: 5 }] }), /pos/);
   assert.throws(() => normalize({ floors: [{ name: 'EG' }], catalog: [{ name: 'X', floor: 'Keller' }] }), /Keller/);
   assert.equal(normalize({}).guests[0].name, 'Gast');
+});
+
+test('Namensschild weicht Punkten und Rand aus', () => {
+  assert.equal(labelSide([200, 100], 'Töpfe', [], 764), 'l');
+  assert.equal(labelSide([600, 100], 'Töpfe', [], 764), 'r');
+  assert.equal(labelSide([200, 100], 'Töpfe', [[250, 105, 14]], 764), 'r');
+  assert.equal(labelSide([200, 100], 'Töpfe', [[250, 200, 14]], 764), 'l');
+  assert.equal(labelSide([40, 100], 'Töpfe', [[90, 100, 14]], 764), 'l'); // links ist kein Platz
 });
