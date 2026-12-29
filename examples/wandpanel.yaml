@@ -116,23 +116,19 @@ emergency:
 kids:
   evening_from: "18:00"
   plan:
-    - time: "13:30"
-      text: Lea kommt aus der Schule
-      days:
-        - mo
-        - di
-        - mi
-        - do
-        - fr
+    - {time: end, calendar: calendar.stundenplan, text: Lea hat Schulschluss, free: Lea hat heute keine Schule}
     - time: "15:00"
       text: Ben abholen
+      hint: "bis 15:30"
+      free: Die KiTa ist heute zu
       days:
         - mo
         - di
         - mi
         - do
         - fr
-    - {time: "16:00", text: Hausaufgaben mit Lea}
+      closed: calendar.kita
+    - {time: "16:00", text: Hausaufgaben mit Lea, calendar: calendar.stundenplan}
     - {time: "17:30", text: Abendbrot}
   evening:
     - title: Abendbrot

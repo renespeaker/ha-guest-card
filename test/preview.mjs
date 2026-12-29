@@ -2,14 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { CONFIG, NOW, EVENING, MIA, states } from './fixture.mjs';
+import { CONFIG, NOW, EVENING, MIA, CALENDARS, HOLIDAY, states } from './fixture.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const card = readFileSync('dist/ha-guest-card.js', 'utf8');
 const dir = process.env.OUT || 'docs';
 const OFF = { 'input_boolean.gaeste_modus': { state: 'off' } };
 const BEN = { ...MIA, 'input_text.gaeste_haken': { state: '2027-01-12|E0,1.0' }, 'input_text.gaeste_antwort_anna': { state: 'Ich rufe gleich an' }, 'input_text.gaeste_antwort_tom': { state: 'gesendet' }, 'cover.terrasse_links': { state: 'closed', attributes: { current_position: 0 } }, 'cover.terrasse_rechts': { state: 'closed', attributes: { current_position: 0 } } };
-const S = (name, o = {}) => ({ name, now: NOW, dark: false, over: {}, click: [], ...o });
+const S = (name, o = {}) => ({ name, now: NOW, dark: false, over: {}, cals: CALENDARS, click: [], ...o });
 const shots = [
   S('vorschau'),
   S('vorschau-abend', { now: EVENING, dark: true, over: BEN }),
@@ -20,6 +20,8 @@ const shots = [
 if (process.env.OUT) {
   shots.push(
     S('kinder', { over: MIA }),
+    S('kinder-ferien', { over: MIA, cals: HOLIDAY }),
+    S('kinder-kalender-fehlt', { over: MIA, cals: {} }),
     S('gast', { over: { 'input_text.gaeste_daten': { state: '{"n":["Gast"],"m":"b","r":"s"}' } } }),
     S('oben', { dark: true, click: ['[data-act=wo]:not(.li)', '.kt[data-i="9"]'] }),
     S('notfall-dunkel', { dark: true, click: ['[data-act=nf]', '.nr[data-i="4"]'] }),
@@ -41,15 +43,15 @@ const open = async (s) => {
   await page.addScriptTag({ content: card });
   const st = states(Object.fromEntries(Object.entries(s.over).filter(([, v]) => v)), s.now);
   for (const [k, v] of Object.entries(s.over)) if (!v) delete st[k];
-  await page.evaluate(({ cfg, st, now, dark }) => {
+  await page.evaluate(({ cfg, st, now, dark, cals }) => {
     const el = document.createElement('ha-guest-card');
     el.setConfig({ ...cfg, height: '1024px' });
     el._now = () => new Date(now);
     window.calls = [];
     window.push = (o) => { el.hass = { ...el._hass, states: { ...el._hass.states, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { ...el._hass.states[k], state: v }])) } }; };
-    el.hass = { states: st, themes: { darkMode: dark }, services: { script: { gaeste_rueckruf: {}, gaeste_notfall: {}, gaeste_info: {} } }, callService: async (...a) => { window.calls.push(a); } };
+    el.hass = { states: st, themes: { darkMode: dark }, services: { script: { gaeste_rueckruf: {}, gaeste_notfall: {}, gaeste_info: {} } }, callService: async (...a) => { window.calls.push(a); }, callApi: async (m, path) => { const id = path.split(/[/?]/)[1]; if (!cals[id]) throw new Error('404'); return cals[id]; } };
     document.body.appendChild(el);
-  }, { cfg: CONFIG, st, now: s.now.getTime(), dark: s.dark });
+  }, { cfg: CONFIG, st, now: s.now.getTime(), dark: s.dark, cals: s.cals });
   await page.waitForTimeout(200);
   for (const c of s.click) { await page.click(c); await page.waitForTimeout(60); }
   return { ctx, page };

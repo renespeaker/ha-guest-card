@@ -24,12 +24,14 @@ import {
   writeTicks,
   isEvening,
   planToday,
+  planCalendars,
+  parseEvent,
   eveningNow,
   floorFrame,
   pictureUrl,
 } from './logic.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const HW = 764; // Hausfläche
@@ -295,6 +297,8 @@ const MONTHLESS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'F
 class HaGuestCard extends HTMLElement {
   setConfig(config) {
     this._cfg = normalize(config);
+    this._cals = {};
+    this._calKey = null;
     this._parts = {};
     this._page = 'home';
     this._draft = null;
@@ -552,10 +556,38 @@ class HaGuestCard extends HTMLElement {
     return `<button class="li ${cls} ${done ? 'd' : ''}" data-act="tick" data-key="${key}">${inner}<i>${done ? ic('check') : ''}</i></button>`;
   }
 
+  /** Kalender für den Tagesplan: beim ersten Zeigen, an jedem neuen Tag und alle 15 Minuten, nach einem Fehler alle 2. */
+  async _loadCals(now) {
+    const c = this._cfg;
+    const ids = planCalendars(c);
+    if (!ids.length || this._calBusy) return;
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const same = this._calKey === +day;
+    const wait = ids.some((id) => this._cals[id] === 'error') ? 2 : 15;
+    if (same && now - this._calAt < wait * 60000) return;
+    if (!same) this._cals = {};
+    this._calBusy = true;
+    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    const got = {};
+    await Promise.all(ids.map(async (id) => {
+      try {
+        const raw = await this._hass.callApi('GET', `calendars/${id}?start=${encodeURIComponent(day.toISOString())}&end=${encodeURIComponent(end.toISOString())}`);
+        got[id] = raw.map(parseEvent).filter(Boolean);
+      } catch (e) {
+        // Heute schon gelesen? Dann gilt der alte Stand weiter.
+        got[id] = same && Array.isArray(this._cals[id]) ? this._cals[id] : 'error';
+      }
+    }));
+    this._calBusy = false;
+    if (this._cfg === c) { this._cals = got; this._calKey = +day; this._calAt = +now; }
+    this._queue();
+  }
+
   _plan(s, now) {
     const t = this._ticks(s, now);
-    const all = planToday(this._cfg, now);
-    return `<h3 class="sp">Heute mit den Kindern<span>antippen, wenn erledigt</span></h3><div class="rows">${all.length ? all.map((p) => this._tick(p.key, t.has(p.key), `<span class="w">${p.time}</span>${esc(p.text)}<em></em>`)).join('') : '<div class="li">Heute steht nichts Festes an</div>'}</div>
+    this._loadCals(now);
+    const all = planToday(this._cfg, now, this._cals);
+    return `<h3 class="sp">Heute mit den Kindern<span>antippen, wenn erledigt</span></h3><div class="rows">${all.length ? all.map((p) => (p.info ? `<div class="li"><span class="w"></span>${esc(p.text)}</div>` : this._tick(p.key, t.has(p.key), `<span class="w">${p.time || '?'}</span>${esc(p.text)}<em>${esc(p.note || p.hint || '')}</em>`))).join('') : '<div class="li">Heute steht nichts Festes an</div>'}</div>
       <button class="btn ok" data-act="fine">${ic('okc')}Uns geht’s gut</button>`;
   }
 

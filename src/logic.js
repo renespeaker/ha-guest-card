@@ -77,7 +77,11 @@ export function normalize(raw) {
     until: (c.until || ['18:00', '20:00', '23:00', 'morgen 10:00', 'offen']).map((x) => (typeof x === 'number' ? clock(x) : String(x))),
     kids: {
       evening_from: clock(kids.evening_from) || '18:00',
-      plan: listOf(kids, 'plan', 'text').map((p) => ({ ...p, time: clock(p.time) })),
+      plan: listOf(kids, 'plan', 'text').map((p) => {
+        const edge = ['start', 'end'].includes(p.time) ? p.time : '';
+        if (edge && !p.calendar) bad(`Tagesplan „${p.text}“: „time: ${edge}“ braucht einen "calendar"`);
+        return { ...p, edge, time: clock(p.time) };
+      }),
       evening: listOf(kids, 'evening', 'title').map((s) => ({ ...s, time: clock(s.time), steps: list(s.steps).map((x) => (typeof x === 'string' ? { text: x } : x)) })),
     },
     emergency: { ...(c.emergency || {}), numbers: listOf(c.emergency || {}, 'numbers', 'number') },
@@ -222,9 +226,57 @@ export const writeTicks = (set, now) => `${dayKey(now)}|${[...set].join(',')}`.s
 export const isEvening = (cfg, m, now) => Boolean(m.kids && cfg.kids.evening.length && (hhmm(now) >= cfg.kids.evening_from || now.getHours() < 5));
 
 const DAYS = ['so', 'mo', 'di', 'mi', 'do', 'fr', 'sa'];
-export function planToday(cfg, now) {
+
+/** Kalendereintrag der HA-API: Titel, Beginn, Ende, ganztägig. */
+export function parseEvent(raw) {
+  const part = (p) => {
+    const v = p && typeof p === 'object' ? p.dateTime || p.date : p;
+    if (!v) return null;
+    const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
+    return m ? { d: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), all: true } : { d: new Date(v), all: false };
+  };
+  const a = part(raw.start);
+  if (!a) return null;
+  const b = part(raw.end) || a;
+  return { title: String(raw.summary || ''), start: a.d, end: b.d, all: a.all };
+}
+
+/** Alle Kalender, die der Tagesplan braucht. */
+export const planCalendars = (cfg) => [...new Set(cfg.kids.plan.flatMap((p) => [p.calendar, p.closed]).filter(Boolean))];
+
+const CLOSED = /geschlossen|schlie(ß|ss)|ferien|feiertag|keine kita/i;
+
+/**
+ * Tagesplan für heute. `calendar`: Der Punkt gilt nur an Tagen mit Terminen in diesem Kalender (Stundenplan),
+ * `time: end` nimmt das Ende des letzten, `time: start` den Beginn des ersten. An anderen Tagen steht dort `free` oder nichts.
+ * `closed`: Dasselbe bei einem ganztägigen Termin wie „Schließtag“ oder „Ferien“.
+ * cals: je Kalender eine Liste, 'error' oder nichts (lädt noch). Ohne Antwort wird nie eine Uhrzeit behauptet.
+ */
+export function planToday(cfg, now, cals = {}) {
   const d = DAYS[now.getDay()];
-  return cfg.kids.plan.map((p, i) => ({ ...p, key: `p${i}` })).filter((p) => !p.days || list(p.days).map((x) => String(x).toLowerCase().slice(0, 2)).includes(d));
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const today = (id) => (Array.isArray(cals[id]) ? cals[id].filter((e) => e.start < to && e.end > from) : null);
+  const rows = [];
+  cfg.kids.plan.forEach((p, i) => {
+    if (p.days && !list(p.days).map((x) => String(x).toLowerCase().slice(0, 2)).includes(d)) return;
+    const row = { ...p, key: `p${i}` };
+    const off = () => { if (p.free) rows.push({ ...row, time: '', text: p.free, hint: '', info: true }); };
+    if (p.closed && (today(p.closed) || []).some((e) => e.all && CLOSED.test(e.title))) { off(); return; }
+    if (p.calendar) {
+      const all = today(p.calendar);
+      if (!all) {
+        if (p.edge) row.note = cals[p.calendar] === 'error' ? 'Kalender fehlt' : 'lädt';
+      } else {
+        const ev = all.filter((e) => !e.all);
+        if (!ev.length) { off(); return; }
+        if (p.edge === 'end') row.time = hhmm(new Date(Math.max(...ev.map((e) => +e.end))));
+        if (p.edge === 'start') row.time = hhmm(new Date(Math.min(...ev.map((e) => +e.start))));
+      }
+    }
+    rows.push(row);
+  });
+  return rows.sort((a, b) => a.time.localeCompare(b.time));
 }
 
 /** Der erste Abschnitt, der noch nicht fertig gemeldet ist. */
