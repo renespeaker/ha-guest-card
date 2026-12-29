@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalize, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, eveningNow, floorFrame, pictureUrl, clock, seasonOf } from '../src/logic.js';
+import { normalize, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, parseEvent, eveningNow, floorFrame, pictureUrl, clock, seasonOf } from '../src/logic.js';
 import { qrMatrix } from '../src/qr.js';
-import { CONFIG, NOW, EVENING, MIA, states } from './fixture.mjs';
+import { CONFIG, NOW, EVENING, MIA, CALENDARS, HOLIDAY, states } from './fixture.mjs';
 
 const cfg = normalize(CONFIG);
 const mode = (o) => readMode(states(o), cfg.entities);
@@ -72,13 +72,25 @@ test('Häkchen gelten bis 5 Uhr morgens', () => {
 });
 
 test('Kinder: Tagesplan, Abend, Reihenfolge', () => {
-  assert.equal(planToday(cfg, NOW).length, 4);
-  assert.deepEqual(planToday(cfg, new Date('2027-01-16T10:00:00+01:00')).map((p) => p.key), ['p2', 'p3']); // Samstag
   assert.equal(isEvening(cfg, mode(MIA), NOW), false);
   assert.equal(isEvening(cfg, mode(MIA), EVENING), true);
   assert.equal(isEvening(cfg, mode(), EVENING), false);
   assert.equal(eveningNow(cfg, new Set(['E0'])).stage.title, 'Ben ins Bett');
   assert.equal(eveningNow(cfg, new Set(['E0', 'E1', 'E2'])).done, true);
+});
+
+test('Tagesplan nach Kalender: Schulschluss, Ferien, Kalender fehlt', () => {
+  const cals = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.map(parseEvent)]));
+  const show = (c, now = NOW) => planToday(cfg, now, c).map((p) => `${p.time}|${p.text}|${p.note || ''}`);
+  assert.deepEqual(planCalendars(cfg), ['calendar.stundenplan', 'calendar.kita']);
+  assert.deepEqual(show(cals(CALENDARS)), ['13:15|Lea hat Schulschluss|', '15:00|Ben abholen|', '16:00|Hausaufgaben mit Lea|', '17:30|Abendbrot|']);
+  assert.deepEqual(show(cals(HOLIDAY)), ['|Lea hat heute keine Schule|', '|Die KiTa ist heute zu|', '17:30|Abendbrot|']);
+  assert.deepEqual(show(cals(CALENDARS), new Date('2027-01-16T10:00:00+01:00')), ['|Lea hat heute keine Schule|', '17:30|Abendbrot|']); // Samstag
+  assert.equal(show({ 'calendar.stundenplan': 'error' })[0], '|Lea hat Schulschluss|Kalender fehlt');
+  assert.equal(show({})[0], '|Lea hat Schulschluss|lädt');
+  const late = normalize({ kids: { plan: [{ text: 'A', time: '14:00' }, { text: 'B', time: 'end', calendar: 'calendar.stundenplan' }] } });
+  assert.deepEqual(planToday(late, NOW, cals(CALENDARS)).map((p) => p.key), ['p1', 'p0']); // nach Uhrzeit, Häkchen bleiben beim Punkt
+  assert.throws(() => normalize({ kids: { plan: [{ text: 'A', time: 'end' }] } }), /calendar/);
 });
 
 test('Telefon und WLAN für den QR-Code', () => {

@@ -65,9 +65,9 @@ export const CONFIG = {
   kids: {
     evening_from: '18:00',
     plan: [
-      { time: '13:30', text: 'Lea kommt aus der Schule', days: ['mo', 'di', 'mi', 'do', 'fr'] },
-      { time: '15:00', text: 'Ben abholen', days: ['mo', 'di', 'mi', 'do', 'fr'] },
-      { time: '16:00', text: 'Hausaufgaben mit Lea' },
+      { time: 'end', calendar: 'calendar.stundenplan', text: 'Lea hat Schulschluss', free: 'Lea hat heute keine Schule' },
+      { time: '15:00', text: 'Ben abholen', hint: 'bis 15:30', free: 'Die KiTa ist heute zu', days: ['mo', 'di', 'mi', 'do', 'fr'], closed: 'calendar.kita' },
+      { time: '16:00', text: 'Hausaufgaben mit Lea', calendar: 'calendar.stundenplan' },
       { time: '17:30', text: 'Abendbrot' },
     ],
     evening: [
@@ -76,6 +76,16 @@ export const CONFIG = {
       { title: 'Lea ins Bett', time: '20:15', done: 'Lea schläft', notify: true, steps: ['Zähne putzen', { text: 'Selbst lesen', hint: 'bis 20:30' }] },
     ],
   },
+};
+
+/** Antworten der Kalender-API für den 12.01.2027 (Dienstag). */
+export const CALENDARS = {
+  'calendar.stundenplan': [['Mathe', '08:00', '08:45'], ['Sport', '12:30', '13:15'], ['Deutsch', '08:50', '09:35']].map(([summary, a, b]) => ({ summary, start: { dateTime: `2027-01-12T${a}:00+01:00` }, end: { dateTime: `2027-01-12T${b}:00+01:00` } })),
+  'calendar.kita': [],
+};
+export const HOLIDAY = {
+  'calendar.stundenplan': [{ summary: 'Weihnachtsferien', start: { date: '2027-01-11' }, end: { date: '2027-01-16' } }],
+  'calendar.kita': [{ summary: 'KiTa geschlossen', start: { date: '2027-01-12' }, end: { date: '2027-01-13' } }],
 };
 
 const cover = (p) => ({ state: p ? 'open' : 'closed', attributes: { current_position: p } });

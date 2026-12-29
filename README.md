@@ -61,11 +61,14 @@ Telefonnummern, PIN und Uhrzeiten immer in Anführungszeichen, sonst macht YAML 
 | `evening_light` | Licht, das abends beim Aufpassen statt „Es blendet“ erscheint |
 | `door` | `camera` oder `stream` (go2rtc), `talk`, `open` (Taste, Schalter oder Schloss) |
 | `catalog` | `name`, `room`, `floor`, `pos`, `z`, `icon`, `hint`, `way` (Punkte des Wegs), `quick` (kurzer Text für „Gut zu wissen“) |
-| `kids` | `evening_from`, `plan` (`time`, `text`, `days`), `evening` (`title`, `time`, `steps`, `done`, `notify`) |
+| `kids` | `evening_from`, `plan` (`time`, `text`, `days`, `hint`, `calendar`, `free`, `closed`), `evening` (`title`, `time`, `steps`, `done`, `notify`) |
 | `emergency` | `address`, `address_short`, `poison` (`number`, `name`, `text`), `numbers` (`name`, `text`, `number`, `icon`) |
 | `wifi` | `ssid`, `password` für den WLAN-Code |
 | `theme`, `height` | `light`, `dark` oder `auto`; feste Höhe, sonst füllt die Karte die Ansicht |
 | `entities`, `scripts` | andere Namen für die Helfer und Skripte aus dem Paket |
+
+**Tagesplan nach Kalender:** Mit `calendar` (Stundenplan) gilt ein Punkt nur an Tagen mit Unterricht. `time: end` nimmt das Ende der letzten Stunde, `time: start` den Beginn der ersten.
+An Tagen ohne Unterricht steht dort der Text aus `free`, ohne `free` entfällt der Punkt. `closed` nennt einen Kalender, dessen ganztägige Termine wie „Schließtag“ oder „Ferien“ den Punkt genauso durch `free` ersetzen oder ausblenden.
 
 Maße in Metern, x von links nach rechts, y von hinten nach vorn. Ohne `picture` zeichnet die Karte das Haus aus den Räumen.
 Symbole: `aid`, `bolt`, `box`, `car`, `cup`, `door`, `drop`, `food`, `heart`, `okc`, `phone`, `wc`.

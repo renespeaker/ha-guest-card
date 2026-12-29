@@ -291,7 +291,11 @@ function normalize(raw) {
     until: (c.until || ['18:00', '20:00', '23:00', 'morgen 10:00', 'offen']).map((x) => (typeof x === 'number' ? clock(x) : String(x))),
     kids: {
       evening_from: clock(kids.evening_from) || '18:00',
-      plan: listOf(kids, 'plan', 'text').map((p) => ({ ...p, time: clock(p.time) })),
+      plan: listOf(kids, 'plan', 'text').map((p) => {
+        const edge = ['start', 'end'].includes(p.time) ? p.time : '';
+        if (edge && !p.calendar) bad(`Tagesplan „${p.text}“: „time: ${edge}“ braucht einen "calendar"`);
+        return { ...p, edge, time: clock(p.time) };
+      }),
       evening: listOf(kids, 'evening', 'title').map((s) => ({ ...s, time: clock(s.time), steps: list(s.steps).map((x) => (typeof x === 'string' ? { text: x } : x)) })),
     },
     emergency: { ...(c.emergency || {}), numbers: listOf(c.emergency || {}, 'numbers', 'number') },
@@ -436,9 +440,57 @@ const writeTicks = (set, now) => `${dayKey(now)}|${[...set].join(',')}`.slice(0,
 const isEvening = (cfg, m, now) => Boolean(m.kids && cfg.kids.evening.length && (hhmm(now) >= cfg.kids.evening_from || now.getHours() < 5));
 
 const DAYS = ['so', 'mo', 'di', 'mi', 'do', 'fr', 'sa'];
-function planToday(cfg, now) {
+
+/** Kalendereintrag der HA-API: Titel, Beginn, Ende, ganztägig. */
+function parseEvent(raw) {
+  const part = (p) => {
+    const v = p && typeof p === 'object' ? p.dateTime || p.date : p;
+    if (!v) return null;
+    const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
+    return m ? { d: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), all: true } : { d: new Date(v), all: false };
+  };
+  const a = part(raw.start);
+  if (!a) return null;
+  const b = part(raw.end) || a;
+  return { title: String(raw.summary || ''), start: a.d, end: b.d, all: a.all };
+}
+
+/** Alle Kalender, die der Tagesplan braucht. */
+const planCalendars = (cfg) => [...new Set(cfg.kids.plan.flatMap((p) => [p.calendar, p.closed]).filter(Boolean))];
+
+const CLOSED = /geschlossen|schlie(ß|ss)|ferien|feiertag|keine kita/i;
+
+/**
+ * Tagesplan für heute. `calendar`: Der Punkt gilt nur an Tagen mit Terminen in diesem Kalender (Stundenplan),
+ * `time: end` nimmt das Ende des letzten, `time: start` den Beginn des ersten. An anderen Tagen steht dort `free` oder nichts.
+ * `closed`: Dasselbe bei einem ganztägigen Termin wie „Schließtag“ oder „Ferien“.
+ * cals: je Kalender eine Liste, 'error' oder nichts (lädt noch). Ohne Antwort wird nie eine Uhrzeit behauptet.
+ */
+function planToday(cfg, now, cals = {}) {
   const d = DAYS[now.getDay()];
-  return cfg.kids.plan.map((p, i) => ({ ...p, key: `p${i}` })).filter((p) => !p.days || list(p.days).map((x) => String(x).toLowerCase().slice(0, 2)).includes(d));
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const today = (id) => (Array.isArray(cals[id]) ? cals[id].filter((e) => e.start < to && e.end > from) : null);
+  const rows = [];
+  cfg.kids.plan.forEach((p, i) => {
+    if (p.days && !list(p.days).map((x) => String(x).toLowerCase().slice(0, 2)).includes(d)) return;
+    const row = { ...p, key: `p${i}` };
+    const off = () => { if (p.free) rows.push({ ...row, time: '', text: p.free, hint: '', info: true }); };
+    if (p.closed && (today(p.closed) || []).some((e) => e.all && CLOSED.test(e.title))) { off(); return; }
+    if (p.calendar) {
+      const all = today(p.calendar);
+      if (!all) {
+        if (p.edge) row.note = cals[p.calendar] === 'error' ? 'Kalender fehlt' : 'lädt';
+      } else {
+        const ev = all.filter((e) => !e.all);
+        if (!ev.length) { off(); return; }
+        if (p.edge === 'end') row.time = hhmm(new Date(Math.max(...ev.map((e) => +e.end))));
+        if (p.edge === 'start') row.time = hhmm(new Date(Math.min(...ev.map((e) => +e.start))));
+      }
+    }
+    rows.push(row);
+  });
+  return rows.sort((a, b) => a.time.localeCompare(b.time));
 }
 
 /** Der erste Abschnitt, der noch nicht fertig gemeldet ist. */
@@ -501,12 +553,12 @@ function pictureUrl(pic, now, sun) {
   return '';
 }
 
-return { esc, list, pad, hhmm, ymd, clock, ENTITIES, SCRIPTS, RIGHTS, normalize, val, alive, readMode, modeData, untilOptions, untilValue, isCover, pinState, sceneCalls, autoText, join, greeting, messages, dial, wifiCode, answer, dayKey, readTicks, writeTicks, isEvening, planToday, eveningNow, projection, floorFrame, WALL, seasonOf, pictureUrl };
+return { esc, list, pad, hhmm, ymd, clock, ENTITIES, SCRIPTS, RIGHTS, normalize, val, alive, readMode, modeData, untilOptions, untilValue, isCover, pinState, sceneCalls, autoText, join, greeting, messages, dial, wifiCode, answer, dayKey, readTicks, writeTicks, isEvening, parseEvent, planCalendars, planToday, eveningNow, projection, floorFrame, WALL, seasonOf, pictureUrl };
 })();
 const { qrSvg } = mod_qr;
-const { esc, list, hhmm, RIGHTS, WALL, normalize, val, alive, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, eveningNow, floorFrame, pictureUrl, } = mod_logic;
+const { esc, list, hhmm, RIGHTS, WALL, normalize, val, alive, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, parseEvent, eveningNow, floorFrame, pictureUrl, } = mod_logic;
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const HW = 764; // Hausfläche
@@ -772,6 +824,8 @@ const MONTHLESS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'F
 class HaGuestCard extends HTMLElement {
   setConfig(config) {
     this._cfg = normalize(config);
+    this._cals = {};
+    this._calKey = null;
     this._parts = {};
     this._page = 'home';
     this._draft = null;
@@ -1029,10 +1083,38 @@ class HaGuestCard extends HTMLElement {
     return `<button class="li ${cls} ${done ? 'd' : ''}" data-act="tick" data-key="${key}">${inner}<i>${done ? ic('check') : ''}</i></button>`;
   }
 
+  /** Kalender für den Tagesplan: beim ersten Zeigen, an jedem neuen Tag und alle 15 Minuten, nach einem Fehler alle 2. */
+  async _loadCals(now) {
+    const c = this._cfg;
+    const ids = planCalendars(c);
+    if (!ids.length || this._calBusy) return;
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const same = this._calKey === +day;
+    const wait = ids.some((id) => this._cals[id] === 'error') ? 2 : 15;
+    if (same && now - this._calAt < wait * 60000) return;
+    if (!same) this._cals = {};
+    this._calBusy = true;
+    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    const got = {};
+    await Promise.all(ids.map(async (id) => {
+      try {
+        const raw = await this._hass.callApi('GET', `calendars/${id}?start=${encodeURIComponent(day.toISOString())}&end=${encodeURIComponent(end.toISOString())}`);
+        got[id] = raw.map(parseEvent).filter(Boolean);
+      } catch (e) {
+        // Heute schon gelesen? Dann gilt der alte Stand weiter.
+        got[id] = same && Array.isArray(this._cals[id]) ? this._cals[id] : 'error';
+      }
+    }));
+    this._calBusy = false;
+    if (this._cfg === c) { this._cals = got; this._calKey = +day; this._calAt = +now; }
+    this._queue();
+  }
+
   _plan(s, now) {
     const t = this._ticks(s, now);
-    const all = planToday(this._cfg, now);
-    return `<h3 class="sp">Heute mit den Kindern<span>antippen, wenn erledigt</span></h3><div class="rows">${all.length ? all.map((p) => this._tick(p.key, t.has(p.key), `<span class="w">${p.time}</span>${esc(p.text)}<em></em>`)).join('') : '<div class="li">Heute steht nichts Festes an</div>'}</div>
+    this._loadCals(now);
+    const all = planToday(this._cfg, now, this._cals);
+    return `<h3 class="sp">Heute mit den Kindern<span>antippen, wenn erledigt</span></h3><div class="rows">${all.length ? all.map((p) => (p.info ? `<div class="li"><span class="w"></span>${esc(p.text)}</div>` : this._tick(p.key, t.has(p.key), `<span class="w">${p.time || '?'}</span>${esc(p.text)}<em>${esc(p.note || p.hint || '')}</em>`))).join('') : '<div class="li">Heute steht nichts Festes an</div>'}</div>
       <button class="btn ok" data-act="fine">${ic('okc')}Uns geht’s gut</button>`;
   }
 
