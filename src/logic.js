@@ -338,3 +338,15 @@ export function pictureUrl(pic, now, sun) {
   }
   return '';
 }
+
+/**
+ * Seite des Namensschilds am markierten Punkt: 'l' = Schild läuft nach rechts, 'r' = nach links.
+ * Gewinnt die Seite, auf der weniger verdeckt wird, sonst die mit mehr Platz. others: [x, y, halbe Breite].
+ */
+export function labelSide([x, y], text, others, width) {
+  const w = 44 + String(text).length * 10;
+  const hits = (a, b) => (a < 4 || b > width - 4 ? 99 : 0) + others.filter(([ox, oy, r]) => Math.abs(oy - y) < 32 && ox + r > a && ox - r < b).length;
+  const right = hits(x - 18, x - 18 + w);
+  const left = hits(x + 18 - w, x + 18);
+  return left < right || (left === right && x > width / 2) ? 'r' : 'l';
+}
