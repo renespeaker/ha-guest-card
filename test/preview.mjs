@@ -28,6 +28,7 @@ if (process.env.OUT) {
     S('leer', { over: OFF }),
     S('pin', { click: ['[data-act=lock]', '[data-n="2"]', '[data-n="5"]'] }),
     S('tuer', { over: { 'input_text.gaeste_daten': { state: '{"n":["Oma"],"m":"b","r":"lrst"}' } }, click: ['[data-act=door]'] }),
+    S('tuer-nacht', { now: EVENING, dark: true, over: { 'input_text.gaeste_daten': { state: '{"n":["Oma"],"m":"b","r":"lrst"}' }, 'sun.sun': { state: 'below_horizon', attributes: { elevation: -30, azimuth: 280 } } }, click: ['[data-act=door]'] }),
     S('fehlt', { over: { ...OFF, 'input_text.gaeste_haken': null } }),
   );
 }
@@ -109,6 +110,35 @@ if (process.env.OUT && dir !== 'docs') {
   await page.waitForTimeout(1150);
   await page.mouse.up();
   assert.deepEqual(await calls(page), [['button', 'press', { entity_id: 'button.haustuer_oeffnen' }]]);
+  await ctx.close();
+  // Nachtsicht: im Dunkeln von selbst, beim Sprechen nicht noch einmal, per Knopf jederzeit; tagsüber nur per Knopf
+  const NIGHT = ['button', 'press', { entity_id: 'button.haustuer_nachtsicht' }];
+  const RIGHTS = { 'input_text.gaeste_daten': { state: '{"n":["Oma"],"m":"b","r":"lrst"}' } };
+  const DARK = { state: 'below_horizon', attributes: { elevation: -30, azimuth: 10 } };
+  ({ ctx, page } = await open(S('nacht', { over: { ...RIGHTS, 'sun.sun': DARK }, click: ['[data-act=door]'] })));
+  assert.deepEqual(await calls(page), [NIGHT]);
+  assert.match(await page.textContent('[data-act=night]'), /Nachtsicht an/);
+  await page.click('[data-act=talk]');
+  assert.deepEqual(await calls(page), []);
+  await page.click('[data-act=night]');
+  assert.deepEqual(await calls(page), [NIGHT]);
+  // Nach Ablauf erneuert, solange das Fenster offen ist, danach nicht mehr
+  await page.evaluate(() => { const el = document.querySelector('ha-guest-card'); el._nightAt = Date.now() - 174800; el._nightShow(); });
+  await page.waitForTimeout(500);
+  assert.equal((await calls(page)).length, 1);
+  await page.evaluate(() => { const el = document.querySelector('ha-guest-card'); el._nightAt = Date.now() - 174800; el._nightShow(); });
+  await page.click('[data-act=close] >> nth=0');
+  await page.waitForTimeout(500);
+  assert.equal((await calls(page)).length, 0);
+  await ctx.close();
+  ({ ctx, page } = await open(S('tag', { over: { ...RIGHTS, 'sun.sun': { state: 'above_horizon', attributes: { elevation: 12, azimuth: 200 } } }, click: ['[data-act=door]'] })));
+  assert.deepEqual(await calls(page), []);
+  await page.click('[data-act=night]');
+  assert.deepEqual(await calls(page), [NIGHT]);
+  await ctx.close();
+  ({ ctx, page } = await open(S('weg', { over: { ...RIGHTS, 'sun.sun': DARK, 'button.haustuer_nachtsicht': { state: 'unavailable' } }, click: ['[data-act=door]'] })));
+  assert.deepEqual(await calls(page), []);
+  assert.equal(await page.locator('[data-act=night]').count(), 0);
   await ctx.close();
   // PIN falsch und richtig, beenden
   ({ ctx, page } = await open(S('pin', { click: ['[data-act=lock]', ...'1111'.split('').map((n) => `[data-n="${n}"]`)] })));

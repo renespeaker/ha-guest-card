@@ -86,6 +86,7 @@ door:
   camera: camera.haustuer
   talk: true
   open: button.haustuer_oeffnen
+  night: button.haustuer_nachtsicht
 catalog:
   - {name: Gläser und Tassen, room: Küche, floor: Unten, pos: [0.6, 5.2], icon: cup, hint: Schrank neben der Spüle, quick: "Küche, neben der Spüle"}
   - {name: Teller und Besteck, room: Küche, floor: Unten, pos: [2.4, 5.6], icon: food, hint: Schubladen in der Insel, way: [[4, 6.8], [3.2, 6], [2.7, 5.8]]}
