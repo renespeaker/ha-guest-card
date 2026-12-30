@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalize, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, parseEvent, eveningNow, floorFrame, pictureUrl, clock, seasonOf, labelSide } from '../src/logic.js';
+import { normalize, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, parseEvent, eveningNow, floorFrame, pictureUrl, clock, seasonOf, labelSide, isDark } from '../src/logic.js';
 import { qrMatrix } from '../src/qr.js';
 import { CONFIG, NOW, EVENING, MIA, CALENDARS, HOLIDAY, states } from './fixture.mjs';
 
@@ -132,4 +132,13 @@ test('Namensschild weicht Punkten und Rand aus', () => {
   assert.equal(labelSide([200, 100], 'Töpfe', [[250, 105, 14]], 764), 'r');
   assert.equal(labelSide([200, 100], 'Töpfe', [[250, 200, 14]], 764), 'l');
   assert.equal(labelSide([40, 100], 'Töpfe', [[90, 100, 14]], 764), 'l'); // links ist kein Platz
+});
+
+test('Nachtsicht: dunkel nach Sonnenstand, sonst nach der Uhr', () => {
+  const at = (h) => new Date(2027, 0, 12, h, 9);
+  assert.equal(isDark(at(12), { state: 'below_horizon', attributes: { elevation: -3 } }), true);
+  assert.equal(isDark(at(1), { state: 'above_horizon', attributes: { elevation: 4 } }), false);
+  assert.equal(isDark(at(12), { state: 'below_horizon', attributes: {} }), true);
+  assert.equal(isDark(at(1)), true);
+  assert.equal(isDark(at(12)), false);
 });

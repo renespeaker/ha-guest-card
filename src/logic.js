@@ -326,6 +326,13 @@ export function floorFrame(cfg, fi, w, h) {
 export const WALL = 1.1;
 
 export const seasonOf = (now) => ['winter', 'spring', 'summer', 'autumn'][Math.floor(((now.getMonth() + 1) % 12) / 3)];
+/** Draußen dunkel? Sonne unter dem Horizont, ohne Sonnenwerte grob nach der Uhr. */
+export function isDark(now, sun) {
+  const el = sun && sun.attributes ? Number(sun.attributes.elevation) : NaN;
+  if (Number.isFinite(el)) return el < 0;
+  if (sun && ['above_horizon', 'below_horizon'].includes(sun.state)) return sun.state === 'below_horizon';
+  return now.getHours() < 7 || now.getHours() >= 19;
+}
 /** Passendes Hausbild, gleiche Schreibweise wie in ha-eg-card: day, evening, night und seasons. */
 export function pictureUrl(pic, now, sun) {
   const el = sun && sun.attributes ? Number(sun.attributes.elevation) : NaN;

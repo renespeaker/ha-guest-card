@@ -34,7 +34,7 @@ export const CONFIG = {
   glare: { covers: ['cover.terrasse_links', 'cover.terrasse_rechts'], position: 50 },
   dusk: { covers: ['cover.terrasse_links', 'cover.terrasse_rechts', 'cover.kueche', 'cover.gaestebad', 'cover.gaestezimmer'], lights: ['light.terrasse'], text: 'Rollos zu, Terrasse hell' },
   evening_light: { name: 'Licht Ben', entity: 'light.ben' },
-  door: { camera: 'camera.haustuer', talk: true, open: 'button.haustuer_oeffnen' },
+  door: { camera: 'camera.haustuer', talk: true, open: 'button.haustuer_oeffnen', night: 'button.haustuer_nachtsicht' },
   catalog: [
     { name: 'Gläser und Tassen', room: 'Küche', floor: 'Unten', pos: [0.6, 5.2], icon: 'cup', hint: 'Schrank neben der Spüle', quick: 'Küche, neben der Spüle' },
     { name: 'Teller und Besteck', room: 'Küche', floor: 'Unten', pos: [2.4, 5.6], icon: 'food', hint: 'Schubladen in der Insel', way: [[4, 6.8], [3.2, 6], [2.7, 5.8]] },
@@ -107,6 +107,7 @@ export function states(o = {}, now = NOW) {
     'cover.gaestebad': cover(0),
     'camera.haustuer': { state: 'idle' },
     'button.haustuer_oeffnen': { state: 'unknown' },
+    'button.haustuer_nachtsicht': { state: 'unknown' },
     ...o,
   };
   for (const [id, x] of Object.entries(s)) s[id] = { entity_id: id, attributes: {}, last_changed: new Date(now - 60000).toISOString(), ...x };

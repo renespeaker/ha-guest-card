@@ -22,7 +22,7 @@ Alle Bilder zeigen ein ausgedachtes Haus mit ausgedachten Namen und Nummern.
 - **Aufpassen:** nachmittags der Tagesplan, abends Schritt für Schritt ins Bett, zum Abhaken.
 - **Notfall:** 112, 110, Giftnotruf und eigene Nummern mit QR-Code zum Wählen, dazu die Adresse und was man am Telefon sagt. Ein Knopf schickt eine laute Mitteilung an die Eltern.
 - **Um Rückruf bitten:** Mitteilung mit Antwortknöpfen, die Antwort steht danach am Panel.
-- **Wer ist da?:** Kamera an der Haustür, sprechen und Tür öffnen (eine Sekunde halten) nur, wenn erlaubt.
+- **Wer ist da?:** Kamera an der Haustür, sprechen und Tür öffnen (eine Sekunde halten) nur, wenn erlaubt. Mit Nachtsicht (`door.night`): Im Dunkeln geht das Infrarotlicht beim Öffnen von selbst an, dazu gibt es einen Knopf.
 - **Ende:** nach Uhrzeit, über „Ich gehe jetzt“ oder mit der PIN hinter dem Schloss.
 
 ## Einbauen
@@ -53,13 +53,13 @@ Telefonnummern, PIN und Uhrzeiten immer in Anführungszeichen, sonst macht YAML 
 | `parents` | `id`, `name`, `role`, `phone`, `answer` (Helfer für die Antwort). Ohne `phone` kein QR-Code |
 | `pin` | Ziffern für Ändern und Beenden. Ohne PIN öffnet das Schloss gleich das Menü |
 | `home_path` | Ansicht, zu der es nach dem Ende geht |
-| `floors` | `name`, `level` (Höhe in m), `rooms` (`name`, `from`, `to`), `here` („Du bist hier“), `here_name`, `prefix` („Treppe hoch“), `picture` (`box`, `day`, `evening`, `night`, `seasons`), `shift` (Bild nach oben schieben, px) |
+| `floors` | `name`, `level` (Höhe in m), `rooms` (`name`, `from`, `to`), `here` („Du bist hier“, grünes Schild), `here_name`, `prefix` („Treppe hoch“), `picture` (`box`, `day`, `evening`, `night`, `seasons`), `shift` (Bild nach oben schieben, px) |
 | `view`, `center` | Drehung und Neigung des Hauses, Drehpunkt in Metern, passend zum Bild |
 | `pins` | `entity` (eine oder Liste: Rollo, Licht, Schalter), `name`, `pos: [x, y]`, `z`, `floor` |
 | `glare`, `dusk` | „Es blendet“ (`covers`, `position`) und „Es wird dunkel“ (`covers`, `lights`), jeweils `text` |
 | `guest_room` | `name`, `title`, `cover`, `automatic` (Helfer), `close_time` (Uhrzeit oder Helfer) |
 | `evening_light` | Licht, das abends beim Aufpassen statt „Es blendet“ erscheint |
-| `door` | `camera` oder `stream` (go2rtc), `talk`, `open` (Taste, Schalter oder Schloss) |
+| `door` | `camera` oder `stream` (go2rtc), `talk`, `open` (Taste, Schalter oder Schloss), `night` (Taste für das Infrarotlicht, z. B. einer DoorBird; geht nach rund 3 Minuten von selbst aus und wird im Dunkeln erneuert, solange das Fenster offen ist) |
 | `catalog` | `name`, `room`, `floor`, `pos`, `z`, `icon`, `hint`, `way` (Punkte des Wegs), `quick` (kurzer Text für „Gut zu wissen“) |
 | `kids` | `evening_from`, `plan` (`time`, `text`, `days`, `hint`, `calendar`, `free`, `closed`), `evening` (`title`, `time`, `steps`, `done`, `notify`) |
 | `emergency` | `address`, `address_short`, `poison` (`number`, `name`, `text`), `numbers` (`name`, `text`, `number`, `icon`) |

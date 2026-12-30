@@ -30,9 +30,14 @@ import {
   eveningNow,
   floorFrame,
   pictureUrl,
+  isDark,
 } from './logic.js';
 
-const VERSION = '0.2.1';
+/** Das Infrarotlicht einer DoorBird geht nach rund 3 Minuten von selbst aus, einen Aus-Befehl gibt es nicht. */
+const NIGHT_MS = 175000;
+/** Dienst, der eine Taste, einen Schalter oder ein Schloss auslöst. */
+const pressOf = (id) => { const dom = id.split('.')[0]; return [dom, { button: 'press', input_button: 'press', lock: 'unlock' }[dom] || 'turn_on']; };
+const VERSION = '0.2.2';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const HW = 764; // Hausfläche
@@ -45,6 +50,7 @@ const I = {
   box: '<path d="M4 8.500 12 4.500l8 4v8l-8 4-8-4zM4 8.500l8 4 8-4M12 12.500v8"/>',
   qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500H14zM18 18h2v2h-2zM18.500 14h1.500M14 19.500h1"/>',
   heart: '<path d="M12 20S4 15 4 9.300A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.300C20 15 12 20 12 20z"/>',
+  person: '<circle cx="12" cy="7" r="4" fill="currentColor"/><path d="M4.500 21a7.500 7.500 0 0 1 15 0z" fill="currentColor"/>',
   moon: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',
   check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
   okc: '<circle cx="12" cy="12" r="9"/><path d="m8 12.300 2.800 2.800L16 9.800"/>',
@@ -120,6 +126,10 @@ h3 span{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:600;fo
 .pin.off{opacity:.75}
 .pin.me{background:#16202A;color:#fff;height:40px;padding:0 16px;pointer-events:none}
 :host([data-theme="dark"]) .pin.me{background:#E8EEF2;color:#16202A}
+/* Der eigene Standort ist das einzige grüne Schild, Gelb bleibt der gesuchte Platz */
+.pin.me.hier,:host([data-theme="dark"]) .pin.me.hier{background:#13755A;color:#fff;height:44px;padding:0 18px 0 12px;gap:7px;border:3px solid #fff;box-shadow:0 0 0 5px #13755A66,0 3px 10px #0007}
+:host([data-theme="dark"]) .pin.me.hier{background:#5FD4B1;color:#0F1418;border-color:#0F1418;box-shadow:0 0 0 4px #5FD4B1,0 3px 12px #000A}
+.pin.me svg{width:20px;height:20px;flex:none}
 .pin.big{background:#F2B544;font-size:17px;height:36px;padding:0 14px 0 4px;gap:8px;z-index:3}
 .pin.big.l{transform:translate(-18px,-50%)}
 .pin.big.r{transform:translate(calc(-100% + 18px),-50%);flex-direction:row-reverse;padding:0 4px 0 14px}
@@ -137,6 +147,8 @@ h3 span{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:600;fo
 .nd{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:#fff;color:#16202A;font-weight:700;font-size:14px;display:grid;place-items:center;box-shadow:0 1px 5px #0006;z-index:2}
 .nd:after{content:"";position:absolute;inset:-8px;border-radius:50%}
 .nd~.pin.me{height:30px;padding:0 12px;font-size:14px}
+.nd~.pin.me.hier,:host([data-theme="dark"]) .nd~.pin.me.hier{height:34px;padding:0 12px 0 8px;gap:5px;border-width:2px}
+.nd~.pin.me svg{width:16px;height:16px}
 .et{position:absolute;right:16px;top:16px;z-index:3;background:#fffffff5;border-radius:12px;padding:5px;display:grid;gap:4px;color:#16202A;font-weight:700;font-size:16px}
 .et button{min-width:92px;padding:0 12px;height:46px;display:grid;place-items:center;border-radius:9px}
 .et .on{background:#16202A;color:#fff}
@@ -278,7 +290,7 @@ h3+.kt{border-color:transparent}
 .cam .bild>*{width:100%;height:100%}
 .cam .bild>p{height:auto;text-align:center;color:#fff}
 .cam .bild img{object-fit:contain}
-.cam .end .btn{flex:1}
+.cam .end .btn,.cam .end .btn:first-child:not(:last-child){flex:1 1 auto}
 .hold{position:relative;overflow:hidden}
 .hold:before{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--good) 45%,transparent);transform:scaleX(0);transform-origin:0 0}
 .hold.go:before{transform:none;transition:transform 1s linear}
@@ -513,7 +525,7 @@ class HaGuestCard extends HTMLElement {
   _here(fl, f) {
     if (!fl.here) return '';
     const [x, y] = f.at(fl.here[0], fl.here[1], fl.picture ? 1 : 0);
-    return `<div class="pin me" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px">${esc(fl.here_name || 'Du bist hier')}</div>`;
+    return `<div class="pin me${fl.here_name ? '' : ' hier'}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px">${fl.here_name ? esc(fl.here_name) : `${ic('person')}Du bist hier`}</div>`;
   }
 
   _house(m, s) {
@@ -640,7 +652,7 @@ class HaGuestCard extends HTMLElement {
       if (here && cur.way.length) mark += `<path d="M${cur.way.map((q) => P(q).join(' ')).join('L')}" fill="none" stroke="#F2B544" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 17"/>`;
       const spot = (e) => (e.floor === fi && e.pos ? f.at(...e.pos, fl.picture ? e.z : 0) : null);
       const others = c.catalog.filter((e) => e !== cur).map(spot).filter(Boolean).map(([x, y]) => [x, y, 14]);
-      if (fl.here) others.push([...f.at(fl.here[0], fl.here[1], fl.picture ? 1 : 0), 56]);
+      if (fl.here) others.push([...f.at(fl.here[0], fl.here[1], fl.picture ? 1 : 0), fl.here_name ? 56 : 68]);
       const dots = c.catalog.map((e, i) => {
         const q = spot(e);
         if (!q) return '';
@@ -750,6 +762,7 @@ class HaGuestCard extends HTMLElement {
 
   _closeOver() {
     this._live = null;
+    clearTimeout(this._nightT);
     this._over.hidden = true;
     this._over.innerHTML = ''; // beendet auch Bild, Ton und Mikrofon
   }
@@ -761,7 +774,9 @@ class HaGuestCard extends HTMLElement {
     const mayTalk = d.talk && m.rights.includes('s');
     const open = d.open && m.rights.includes('t');
     this._openOver(`<div class="pop cam"><h2>${ic('door')}Wer ist da?<button class="x" data-act="close" aria-label="Schließen">${ic('close')}</button></h2><div class="bild"></div>
-      <div class="end">${mayTalk ? `<button class="btn ${talk ? 'ok' : ''}" data-act="talk" data-on="${talk ? '' : 1}">${ic('mic')}${talk ? 'Mikrofon ist an, antippen beendet' : 'Sprechen'}</button>` : ''}${open ? `<button class="btn k hold" data-hold="open">${ic('lock')}<span>Haustür öffnen: gedrückt halten</span></button>` : ''}<button class="btn" data-act="close">Schließen</button></div></div>`);
+      <div class="end">${mayTalk ? `<button class="btn ${talk ? 'ok' : ''}" data-act="talk" data-on="${talk ? '' : 1}">${ic('mic')}${talk ? 'Sprechen beenden' : 'Sprechen'}</button>` : ''}${this._nightReady() ? '<button class="btn" data-act="night"></button>' : ''}${open ? `<button class="btn k hold" data-hold="open">${ic('lock')}<span>Haustür öffnen: gedrückt halten</span></button>` : ''}<button class="btn" data-act="close">Schließen</button></div></div>`);
+    this._nightShow();
+    if (isDark(this._time(), this._hass.states['sun.sun'])) this._night();
     const box = this._over.querySelector('.bild');
     const st = this._hass.states[d.camera];
     if (customElements.get('webrtc-camera')) {
@@ -778,6 +793,35 @@ class HaGuestCard extends HTMLElement {
     if (token) box.innerHTML = `<img alt="Kamera an der Haustür" src="/api/camera_proxy_stream/${esc(d.camera)}?token=${esc(token)}">`;
     else box.innerHTML = '<p>Die Kamera ist gerade nicht erreichbar.</p>';
     if (talk) this._toast('Sprechen geht nur mit der Karte „WebRTC Camera“', true);
+  }
+
+  _nightReady() {
+    const st = this._cfg.door.night && this._hass.states[this._cfg.door.night];
+    return Boolean(st) && st.state !== 'unavailable';
+  }
+
+  /** Infrarotlicht an der Tür einschalten. Läuft es noch, nur die Restzeit abwarten. */
+  async _night(again) {
+    if (!this._nightReady()) return;
+    if (again || !this._nightLeft()) {
+      this._nightAt = Date.now();
+      const id = this._cfg.door.night;
+      if (!(await this._call(...pressOf(id), { entity_id: id }, 'Die Nachtsicht ließ sich nicht einschalten'))) this._nightAt = 0;
+    }
+    this._nightShow();
+  }
+
+  _nightLeft() { return Math.max(0, (this._nightAt || 0) + NIGHT_MS - Date.now()); }
+
+  /** Knopf nachführen, ohne das laufende Bild neu zu laden. Im Dunkeln bleibt das Licht an, solange das Fenster offen ist. */
+  _nightShow() {
+    clearTimeout(this._nightT);
+    const b = this._over.querySelector('[data-act=night]');
+    if (!b) return;
+    const left = this._nightLeft();
+    b.classList.toggle('ok', left > 0);
+    b.innerHTML = `${ic('moon')}${left ? 'Nachtsicht an' : 'Nachtsicht'}`;
+    if (left) this._nightT = setTimeout(() => (isDark(this._time(), this._hass.states['sun.sun']) ? this._night() : this._nightShow()), left + 50);
   }
 
   _askPin(input = '') {
@@ -803,9 +847,7 @@ class HaGuestCard extends HTMLElement {
       const id = this._cfg.door.open;
       const m = this._mode();
       if (!m || !m.rights.includes('t')) return;
-      const dom = id.split('.')[0];
-      const svc = { button: 'press', input_button: 'press', lock: 'unlock', script: 'turn_on', switch: 'turn_on' }[dom] || 'turn_on';
-      this._call(dom, svc, { entity_id: id }, 'Die Haustür ließ sich nicht öffnen').then((ok) => { if (ok) this._toast('Haustür ist offen'); });
+      this._call(...pressOf(id), { entity_id: id }, 'Die Haustür ließ sich nicht öffnen').then((ok) => { if (ok) this._toast('Haustür ist offen'); });
     }, 1000);
   }
 
@@ -924,6 +966,7 @@ class HaGuestCard extends HTMLElement {
         run([[id.split('.')[0], on ? 'turn_off' : 'turn_on', { entity_id: id }]]);
       },
       door: () => this._camera(false),
+      night: () => this._night(true),
       talk: () => this._camera(Boolean(el.dataset.on)),
       callback: () => {
         const p = c.parents.find((x) => x.id === i);
