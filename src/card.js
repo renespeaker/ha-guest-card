@@ -32,12 +32,13 @@ import {
   pictureUrl,
   isDark,
 } from './logic.js';
+import { startGuard } from './guard.js';
 
 /** Das Infrarotlicht einer DoorBird geht nach rund 3 Minuten von selbst aus, einen Aus-Befehl gibt es nicht. */
 const NIGHT_MS = 175000;
 /** Dienst, der eine Taste, einen Schalter oder ein Schloss auslöst. */
 const pressOf = (id) => { const dom = id.split('.')[0]; return [dom, { button: 'press', input_button: 'press', lock: 'unlock' }[dom] || 'turn_on']; };
-const VERSION = '0.2.2';
+const VERSION = '0.3.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const HW = 764; // Hausfläche
@@ -312,6 +313,7 @@ const MONTHLESS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'F
 class HaGuestCard extends HTMLElement {
   setConfig(config) {
     this._cfg = normalize(config);
+    this._raw = config;
     this._cals = {};
     this._calKey = null;
     this._parts = {};
@@ -349,7 +351,7 @@ class HaGuestCard extends HTMLElement {
     this._page = 'home';
   }
 
-  _height() { return String(this._cfg.height || 'calc(100vh - var(--header-height, 56px))'); }
+  _height() { return this.fullscreen ? '100%' : String(this._cfg.height || 'calc(100vh - var(--header-height, 56px))'); }
 
   _observe() {
     this._ro = new ResizeObserver(() => this._fit());
@@ -378,6 +380,12 @@ class HaGuestCard extends HTMLElement {
     if (!w || !h || !this._stage) return;
     const k = Math.min(w / DESIGN_W, h / DESIGN_H);
     this._stage.style.transform = `translate(${Math.max(0, (w - DESIGN_W * k) / 2)}px, ${Math.max(0, (h - DESIGN_H * k) / 2)}px) scale(${k})`;
+  }
+
+  /** Liegt die Karte in ihrer Ansicht (nicht im Editor), kennt die Sperre damit Ort und Einstellungen. */
+  _remember() {
+    if (this.fullscreen || !this.isConnected || this.preview || this.editMode || /[?&]edit=1/.test(window.location.search)) return;
+    startGuard(window).remember(this._raw, this._cfg.entities.active, window.location.pathname);
   }
 
   _queue() {
@@ -449,6 +457,12 @@ class HaGuestCard extends HTMLElement {
 
   _render() {
     if (!this._hass || !this._stage) return;
+    this._remember();
+    if (!this.fullscreen && startGuard(window).active) { // darüber liegt dieselbe Karte im Vollbild
+      clearTimeout(this._restT);
+      this._restT = setTimeout(() => this._queue(), 1000);
+      return;
+    }
     const c = this._cfg;
     const dark = c.theme === 'dark' || (c.theme !== 'light' && this._hass.themes && this._hass.themes.darkMode);
     this.setAttribute('data-theme', dark ? 'dark' : 'light');
@@ -486,6 +500,7 @@ class HaGuestCard extends HTMLElement {
   }
 
   _go(path) {
+    if (window.location.pathname === path) return;
     window.history.pushState(null, '', path);
     window.dispatchEvent(new CustomEvent('location-changed', { bubbles: true, composed: true, detail: { replace: false } }));
   }
@@ -767,13 +782,22 @@ class HaGuestCard extends HTMLElement {
     this._over.innerHTML = ''; // beendet auch Bild, Ton und Mikrofon
   }
 
-  _camera(talk) {
+  /** Es hat geklingelt. Ein Notfall geht vor, sonst öffnet sich das Bild der Haustür. */
+  ring() {
+    const d = this._cfg.door;
+    if (!this._mode() || !this._root) return;
+    this._touch();
+    if (this._alarm || this._page === 'nf' || !d || !(d.camera || d.stream)) this._toast('Es klingelt an der Haustür');
+    else this._camera(false, 'Es klingelt');
+  }
+
+  _camera(talk, title = 'Wer ist da?') {
     const d = this._cfg.door;
     const m = this._mode();
     if (!m) return;
     const mayTalk = d.talk && m.rights.includes('s');
     const open = d.open && m.rights.includes('t');
-    this._openOver(`<div class="pop cam"><h2>${ic('door')}Wer ist da?<button class="x" data-act="close" aria-label="Schließen">${ic('close')}</button></h2><div class="bild"></div>
+    this._openOver(`<div class="pop cam"><h2>${ic('door')}${title}<button class="x" data-act="close" aria-label="Schließen">${ic('close')}</button></h2><div class="bild"></div>
       <div class="end">${mayTalk ? `<button class="btn ${talk ? 'ok' : ''}" data-act="talk" data-on="${talk ? '' : 1}">${ic('mic')}${talk ? 'Sprechen beenden' : 'Sprechen'}</button>` : ''}${this._nightReady() ? '<button class="btn" data-act="night"></button>' : ''}${open ? `<button class="btn k hold" data-hold="open">${ic('lock')}<span>Haustür öffnen: gedrückt halten</span></button>` : ''}<button class="btn" data-act="close">Schließen</button></div></div>`);
     this._nightShow();
     if (isDark(this._time(), this._hass.states['sun.sun'])) this._night();
@@ -905,7 +929,10 @@ class HaGuestCard extends HTMLElement {
   async _finish(tell) {
     const m = this._mode();
     if (tell && m && this._cfg.parents.length) await this._script('info', { text: messages(this._cfg, m).leave });
-    if (await this._call('input_boolean', 'turn_off', { entity_id: this._cfg.entities.active }, 'Gäste-Modus ließ sich nicht beenden')) this._guess(this._cfg.entities.active, 'off');
+    if (await this._call('input_boolean', 'turn_off', { entity_id: this._cfg.entities.active }, 'Gäste-Modus ließ sich nicht beenden')) {
+      if (tell) startGuard(window).left();
+      this._guess(this._cfg.entities.active, 'off');
+    }
   }
 
   _pickGuest(g) {
@@ -999,6 +1026,7 @@ class HaGuestCard extends HTMLElement {
 
 if (!customElements.get('ha-guest-card')) {
   customElements.define('ha-guest-card', HaGuestCard);
+  startGuard(window);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: 'ha-guest-card', name: 'ha-guest-card', description: 'Gäste-Modus fürs Wall Panel: Haus bedienen, Notrufe mit QR-Code, Rückruf bitten, „Wo finde ich …?“ und Abendablauf für Babysitter.' });
   console.info(`%c ha-guest-card ${VERSION} `, 'background:#F2B544;color:#16202A;border-radius:3px');
