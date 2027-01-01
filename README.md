@@ -36,7 +36,10 @@ Ohne die Helfer läuft die Karte nicht, sie sagt dann, welcher fehlt.
 ## Gut zu wissen
 
 - **PIN und WLAN-Passwort stehen in der Dashboard-YAML.** Wer sich in Home Assistant anmelden kann, kann sie lesen. Darum ein Gäste-WLAN eintragen.
-- **Die PIN sperrt nur diese Karte,** nicht Home Assistant. Die Seitenleiste und andere Ansichten bleiben erreichbar.
+- **Am Wandpanel bleibt nur die Gäste-Karte offen,** solange der Gäste-Modus an ist: im Vollbild über Menüband, Seitenleiste und allen Ansichten, auch nach dem Neuladen. Als Panel zählt ein Linux-Rechner (z. B. Raspberry Pi), Handys und Laptops nicht. Zurück geht es mit der PIN hinter dem Schloss oder indem man `input_boolean.gaeste_modus` am Handy ausschaltet.
+- **Es klingelt:** Mit `ha-cam-card` (oder `door.bell`) öffnet sich das Bild der Haustür in der Gäste-Karte, mit den Rechten des Gastes.
+- **Nach „Ich gehe jetzt“** sperrt sich das Panel mit der Wortuhr, wenn `ha-lockclock-card` eingerichtet ist.
+- **Das ist ein Schutz vor neugierigen Fingern,** keine Sicherung von Home Assistant selbst.
 - **Die Mitteilungen brauchen Internet und die Companion-App.** Der Notfall-Knopf ersetzt keinen Notruf: erst 112, dann der Knopf.
 - **Kritische Mitteilungen** (laut trotz „Nicht stören“) muss man auf dem iPhone in der App einmal erlauben.
 - **Notrufnummern bitte selbst prüfen** und ab und zu wiederholen. Die Beispiele sind keine echten Nummern.
@@ -52,6 +55,7 @@ Telefonnummern, PIN und Uhrzeiten immer in Anführungszeichen, sonst macht YAML 
 | `until` | Auswahl für das Ende: `"20:00"`, `"morgen 10:00"`, `offen` |
 | `parents` | `id`, `name`, `role`, `phone`, `answer` (Helfer für die Antwort). Ohne `phone` kein QR-Code |
 | `pin` | Ziffern für Ändern und Beenden. Ohne PIN öffnet das Schloss gleich das Menü |
+| `lock` | `panel` (Vorgabe: nur das Wandpanel bleibt in der Gäste-Karte), `always` (jedes Gerät), `never` |
 | `home_path` | Ansicht, zu der es nach dem Ende geht |
 | `floors` | `name`, `level` (Höhe in m), `rooms` (`name`, `from`, `to`), `here` („Du bist hier“, grünes Schild), `here_name`, `prefix` („Treppe hoch“), `picture` (`box`, `day`, `evening`, `night`, `seasons`), `shift` (Bild nach oben schieben, px) |
 | `view`, `center` | Drehung und Neigung des Hauses, Drehpunkt in Metern, passend zum Bild |
@@ -59,7 +63,7 @@ Telefonnummern, PIN und Uhrzeiten immer in Anführungszeichen, sonst macht YAML 
 | `glare`, `dusk` | „Es blendet“ (`covers`, `position`) und „Es wird dunkel“ (`covers`, `lights`), jeweils `text` |
 | `guest_room` | `name`, `title`, `cover`, `automatic` (Helfer), `close_time` (Uhrzeit oder Helfer) |
 | `evening_light` | Licht, das abends beim Aufpassen statt „Es blendet“ erscheint |
-| `door` | `camera` oder `stream` (go2rtc), `talk`, `open` (Taste, Schalter oder Schloss), `night` (Taste für das Infrarotlicht, z. B. einer DoorBird; geht nach rund 3 Minuten von selbst aus und wird im Dunkeln erneuert, solange das Fenster offen ist) |
+| `door` | `camera` oder `stream` (go2rtc), `talk`, `open` (Taste, Schalter oder Schloss), `night` (Taste für das Infrarotlicht, z. B. einer DoorBird; geht nach rund 3 Minuten von selbst aus und wird im Dunkeln erneuert, solange das Fenster offen ist), `bell` (Klingel, nur nötig ohne `ha-cam-card`) |
 | `catalog` | `name`, `room`, `floor`, `pos`, `z`, `icon`, `hint`, `way` (Punkte des Wegs), `quick` (kurzer Text für „Gut zu wissen“) |
 | `kids` | `evening_from`, `plan` (`time`, `text`, `days`, `hint`, `calendar`, `free`, `closed`), `evening` (`title`, `time`, `steps`, `done`, `notify`) |
 | `emergency` | `address`, `address_short`, `poison` (`number`, `name`, `text`), `numbers` (`name`, `text`, `number`, `icon`) |
@@ -80,4 +84,5 @@ npm run build                                  # src/ → dist/
 npm test                                       # Logik
 node test/example.mjs                          # examples/wandpanel.yaml aus dem Beispielhaus
 NODE_PATH=$(npm root -g) node test/preview.mjs # docs/vorschau*.png, mit OUT=ordner auch der Bedientest
+NODE_PATH=$(npm root -g) node test/guard.mjs   # Sperre am Panel im Browser
 ```

@@ -1,4 +1,4 @@
-// Fügt src/qr.js, src/logic.js und src/card.js zu einer einzigen Datei ohne Abhängigkeiten zusammen.
+// Fügt src/qr.js, src/logic.js, src/guard.js und src/card.js zu einer einzigen Datei ohne Abhängigkeiten zusammen.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
 /** Modul in eine Funktion packen, die alles Exportierte zurückgibt. */
@@ -12,5 +12,5 @@ const card = readFileSync('src/card.js', 'utf8').replace(/^import (\{[\s\S]*?\})
 if (/^import /m.test(card)) throw new Error('Unerwarteter import in card.js');
 
 mkdirSync('dist', { recursive: true });
-writeFileSync('dist/ha-guest-card.js', `/* ha-guest-card – erzeugt aus src/, nicht von Hand ändern */\n(() => {\n${wrap('qr')}${wrap('logic')}${card}\n})();\n`);
+writeFileSync('dist/ha-guest-card.js', `/* ha-guest-card – erzeugt aus src/, nicht von Hand ändern */\n(() => {\n${wrap('qr')}${wrap('logic')}${wrap('guard')}${card}\n})();\n`);
 console.log('dist/ha-guest-card.js geschrieben');

@@ -574,14 +574,159 @@ function labelSide([x, y], text, others, width) {
 
 return { esc, list, pad, hhmm, ymd, clock, ENTITIES, SCRIPTS, RIGHTS, normalize, val, alive, readMode, modeData, untilOptions, untilValue, isCover, pinState, sceneCalls, autoText, join, greeting, messages, dial, wifiCode, answer, dayKey, readTicks, writeTicks, isEvening, parseEvent, planCalendars, planToday, eveningNow, projection, floorFrame, WALL, seasonOf, isDark, pictureUrl, labelSide };
 })();
+const mod_guard = (() => {
+// Solange der Gäste-Modus an ist, zeigt das Wandpanel nur die Gäste-Karte: im Vollbild über Menüband, Seitenleiste
+// und allen Ansichten. Läuft, sobald die Karte geladen ist, also auch auf anderen Ansichten und nach dem Neuladen.
+
+const KEY = 'ha-guest-card.view'; // { path, entity, lock }, bewusst ohne PIN, Nummern und WLAN
+const RING_NAV = 'ha-cam-card.ringnav'; // ha-cam-card merkt sich hier die Klingel
+const LAYER = 2147481000; // unter der Wortuhr (…2000), dem Eilband (…3000) und der Nacht-Ebene (…3647)
+const PATIENCE = 30000; // so lange darf die Gäste-Ansicht zum Laden brauchen
+const BAD = ['unavailable', 'unknown', '', undefined, null];
+
+/** Gesperrt wird nur das Panel: ein Linux-Rechner wie der Raspberry Pi, kein Handy und kein Laptop. */
+function isPanel(lock, nav) {
+  if (lock === 'never' || lock === false) return false;
+  return lock === 'always' || (/linux/i.test((nav && nav.platform) || '') && !/android/i.test((nav && nav.userAgent) || ''));
+}
+
+function startGuard(win) {
+  if (win.__haGuestGuard) return win.__haGuestGuard;
+  const doc = win.document;
+  const load = (key) => { try { return JSON.parse(win.localStorage.getItem(key)); } catch (e) { return null; } };
+  const root = () => doc.querySelector('home-assistant');
+
+  let view = load(KEY);
+  let raw = null; // Einstellungen der Karte, nur im Speicher
+  let host = null;
+  let card = null;
+  let on = false; // letzter sicherer Stand des Gäste-Modus
+  let since = 0; // seit wann auf die Gäste-Ansicht gewartet wird
+  let bell;
+  let hidden = []; // [Element, display] der verdeckten Dialoge
+
+  const go = (path) => {
+    if (!path || win.location.pathname === path) return;
+    win.history.pushState(null, '', path);
+    win.dispatchEvent(new win.CustomEvent('location-changed', { detail: { replace: false } }));
+  };
+
+  /** Dialoge liegen im Browser über allem. Darum werden sie so lange ausgeblendet. */
+  const cover = (yes) => {
+    const ha = root();
+    for (const el of ha && ha.shadowRoot ? ha.shadowRoot.children : []) {
+      if (el.localName === 'home-assistant-main') el.toggleAttribute('inert', yes);
+      else if (yes && el.localName !== 'style' && el.style && el.style.display !== 'none') {
+        hidden.push([el, el.style.display]);
+        el.style.display = 'none';
+      }
+    }
+    if (!yes) { hidden.forEach(([el, d]) => { el.style.display = d; }); hidden = []; }
+  };
+
+  const drop = () => {
+    if (!host) return;
+    host.remove();
+    host = null;
+    card = null;
+    cover(false);
+  };
+
+  const show = (hass) => {
+    if (!host) {
+      host = doc.createElement('div');
+      host.id = 'ha-guest-guard';
+      const dark = hass.themes && hass.themes.darkMode;
+      host.style.cssText = `position:fixed;inset:0;box-sizing:border-box;border:0 solid transparent;z-index:${LAYER};background:${dark ? '#0F1418' : '#F2F4F6'}`;
+      doc.body.appendChild(host);
+    }
+    if (raw && !card) {
+      card = doc.createElement('ha-guest-card');
+      card.fullscreen = true;
+      card.setConfig(raw);
+      card.hass = hass;
+      host.appendChild(card);
+    }
+    if (card && card.seen !== hass) { card.seen = hass; card.hass = hass; }
+    // Ein Eilband bleibt lesbar, die Karte rückt darunter
+    const news = doc.getElementById('ha-news-eilband');
+    const band = news && news.shadowRoot && news.shadowRoot.querySelector('.band');
+    host.style.borderTopWidth = band ? `${Math.round(band.getBoundingClientRect().bottom)}px` : '0';
+    cover(true);
+  };
+
+  /** Klingelt es, springt ha-cam-card zur Kamera-Ansicht. Gäste bleiben in ihrer Karte und sehen die Tür dort. */
+  const rang = (hass) => {
+    const nav = load(RING_NAV);
+    const id = (raw && raw.door && raw.door.bell) || (nav && nav.entity);
+    const next = id && hass.states[id] ? hass.states[id].state : undefined;
+    const yes = !BAD.includes(bell) && !BAD.includes(next) && bell !== next;
+    bell = next;
+    return yes;
+  };
+
+  const tick = () => {
+    const ha = root();
+    const hass = ha && ha.hass;
+    if (!hass || !hass.states || !view || !isPanel(view.lock, win.navigator)) { drop(); return; }
+    const state = hass.states[view.entity] && hass.states[view.entity].state;
+    const was = on;
+    if (state === 'on' || state === 'off') on = state === 'on'; // beim Neustart von HA gilt der letzte Stand weiter
+    const ring = rang(hass);
+    if (!on) {
+      drop();
+      since = 0;
+      if (was && raw) go(raw.home_path);
+      return;
+    }
+    // Ist die Wortuhr gesperrt, hat sie das Sagen
+    if (win.__haLockclock && win.__haLockclock.locked) { drop(); return; }
+    if (!raw) {
+      since = since || Date.now();
+      // Gibt es die Ansicht nicht mehr, bleibt das Panel bedienbar, statt leer zu sein
+      if (Date.now() - since > PATIENCE) { drop(); return; }
+    }
+    show(hass);
+    go(view.path);
+    if (ring && card) card.ring();
+  };
+
+  const api = {
+    /** Von der Karte in ihrer Ansicht: wo sie liegt und was sie zeigt. */
+    remember(config, entity, path) {
+      if (raw === config) return;
+      // HA reicht beim Wechsel der Ansicht gern eine Kopie herein. Nur echte Änderungen bauen neu auf, sonst ginge z. B. ein laufender Notfall-Zähler zu.
+      const same = raw && view && view.path === path && JSON.stringify(raw) === JSON.stringify(config);
+      raw = config;
+      if (same) return;
+      view = { path, entity, lock: config.lock };
+      try { win.localStorage.setItem(KEY, JSON.stringify(view)); } catch (e) { /* gilt dann bis zum Neuladen */ }
+      drop(); // mit neuen Einstellungen neu aufbauen
+      win.setTimeout(tick, 0);
+    },
+    /** Der Gast geht: Danach ist nicht das ganze Haus offen, sondern die Wortuhr zu, falls es sie gibt. */
+    left() { if (host && win.__haLockclock) win.__haLockclock.lock(); },
+    get active() { return Boolean(host); },
+    tick,
+  };
+  win.__haGuestGuard = api;
+  for (const type of ['location-changed', 'popstate']) win.addEventListener(type, () => win.setTimeout(tick, 0));
+  win.setInterval(tick, 250);
+  tick();
+  return api;
+}
+
+return { isPanel, startGuard };
+})();
 const { qrSvg } = mod_qr;
 const { esc, list, hhmm, RIGHTS, WALL, normalize, val, alive, readMode, modeData, untilOptions, untilValue, pinState, sceneCalls, autoText, greeting, messages, dial, wifiCode, answer, readTicks, writeTicks, isEvening, planToday, planCalendars, labelSide, parseEvent, eveningNow, floorFrame, pictureUrl, isDark, } = mod_logic;
+const { startGuard } = mod_guard;
 
 /** Das Infrarotlicht einer DoorBird geht nach rund 3 Minuten von selbst aus, einen Aus-Befehl gibt es nicht. */
 const NIGHT_MS = 175000;
 /** Dienst, der eine Taste, einen Schalter oder ein Schloss auslöst. */
 const pressOf = (id) => { const dom = id.split('.')[0]; return [dom, { button: 'press', input_button: 'press', lock: 'unlock' }[dom] || 'turn_on']; };
-const VERSION = '0.2.2';
+const VERSION = '0.3.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const HW = 764; // Hausfläche
@@ -856,6 +1001,7 @@ const MONTHLESS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'F
 class HaGuestCard extends HTMLElement {
   setConfig(config) {
     this._cfg = normalize(config);
+    this._raw = config;
     this._cals = {};
     this._calKey = null;
     this._parts = {};
@@ -893,7 +1039,7 @@ class HaGuestCard extends HTMLElement {
     this._page = 'home';
   }
 
-  _height() { return String(this._cfg.height || 'calc(100vh - var(--header-height, 56px))'); }
+  _height() { return this.fullscreen ? '100%' : String(this._cfg.height || 'calc(100vh - var(--header-height, 56px))'); }
 
   _observe() {
     this._ro = new ResizeObserver(() => this._fit());
@@ -922,6 +1068,12 @@ class HaGuestCard extends HTMLElement {
     if (!w || !h || !this._stage) return;
     const k = Math.min(w / DESIGN_W, h / DESIGN_H);
     this._stage.style.transform = `translate(${Math.max(0, (w - DESIGN_W * k) / 2)}px, ${Math.max(0, (h - DESIGN_H * k) / 2)}px) scale(${k})`;
+  }
+
+  /** Liegt die Karte in ihrer Ansicht (nicht im Editor), kennt die Sperre damit Ort und Einstellungen. */
+  _remember() {
+    if (this.fullscreen || !this.isConnected || this.preview || this.editMode || /[?&]edit=1/.test(window.location.search)) return;
+    startGuard(window).remember(this._raw, this._cfg.entities.active, window.location.pathname);
   }
 
   _queue() {
@@ -993,6 +1145,12 @@ class HaGuestCard extends HTMLElement {
 
   _render() {
     if (!this._hass || !this._stage) return;
+    this._remember();
+    if (!this.fullscreen && startGuard(window).active) { // darüber liegt dieselbe Karte im Vollbild
+      clearTimeout(this._restT);
+      this._restT = setTimeout(() => this._queue(), 1000);
+      return;
+    }
     const c = this._cfg;
     const dark = c.theme === 'dark' || (c.theme !== 'light' && this._hass.themes && this._hass.themes.darkMode);
     this.setAttribute('data-theme', dark ? 'dark' : 'light');
@@ -1030,6 +1188,7 @@ class HaGuestCard extends HTMLElement {
   }
 
   _go(path) {
+    if (window.location.pathname === path) return;
     window.history.pushState(null, '', path);
     window.dispatchEvent(new CustomEvent('location-changed', { bubbles: true, composed: true, detail: { replace: false } }));
   }
@@ -1311,13 +1470,22 @@ class HaGuestCard extends HTMLElement {
     this._over.innerHTML = ''; // beendet auch Bild, Ton und Mikrofon
   }
 
-  _camera(talk) {
+  /** Es hat geklingelt. Ein Notfall geht vor, sonst öffnet sich das Bild der Haustür. */
+  ring() {
+    const d = this._cfg.door;
+    if (!this._mode() || !this._root) return;
+    this._touch();
+    if (this._alarm || this._page === 'nf' || !d || !(d.camera || d.stream)) this._toast('Es klingelt an der Haustür');
+    else this._camera(false, 'Es klingelt');
+  }
+
+  _camera(talk, title = 'Wer ist da?') {
     const d = this._cfg.door;
     const m = this._mode();
     if (!m) return;
     const mayTalk = d.talk && m.rights.includes('s');
     const open = d.open && m.rights.includes('t');
-    this._openOver(`<div class="pop cam"><h2>${ic('door')}Wer ist da?<button class="x" data-act="close" aria-label="Schließen">${ic('close')}</button></h2><div class="bild"></div>
+    this._openOver(`<div class="pop cam"><h2>${ic('door')}${title}<button class="x" data-act="close" aria-label="Schließen">${ic('close')}</button></h2><div class="bild"></div>
       <div class="end">${mayTalk ? `<button class="btn ${talk ? 'ok' : ''}" data-act="talk" data-on="${talk ? '' : 1}">${ic('mic')}${talk ? 'Sprechen beenden' : 'Sprechen'}</button>` : ''}${this._nightReady() ? '<button class="btn" data-act="night"></button>' : ''}${open ? `<button class="btn k hold" data-hold="open">${ic('lock')}<span>Haustür öffnen: gedrückt halten</span></button>` : ''}<button class="btn" data-act="close">Schließen</button></div></div>`);
     this._nightShow();
     if (isDark(this._time(), this._hass.states['sun.sun'])) this._night();
@@ -1449,7 +1617,10 @@ class HaGuestCard extends HTMLElement {
   async _finish(tell) {
     const m = this._mode();
     if (tell && m && this._cfg.parents.length) await this._script('info', { text: messages(this._cfg, m).leave });
-    if (await this._call('input_boolean', 'turn_off', { entity_id: this._cfg.entities.active }, 'Gäste-Modus ließ sich nicht beenden')) this._guess(this._cfg.entities.active, 'off');
+    if (await this._call('input_boolean', 'turn_off', { entity_id: this._cfg.entities.active }, 'Gäste-Modus ließ sich nicht beenden')) {
+      if (tell) startGuard(window).left();
+      this._guess(this._cfg.entities.active, 'off');
+    }
   }
 
   _pickGuest(g) {
@@ -1543,6 +1714,7 @@ class HaGuestCard extends HTMLElement {
 
 if (!customElements.get('ha-guest-card')) {
   customElements.define('ha-guest-card', HaGuestCard);
+  startGuard(window);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: 'ha-guest-card', name: 'ha-guest-card', description: 'Gäste-Modus fürs Wall Panel: Haus bedienen, Notrufe mit QR-Code, Rückruf bitten, „Wo finde ich …?“ und Abendablauf für Babysitter.' });
   console.info(`%c ha-guest-card ${VERSION} `, 'background:#F2B544;color:#16202A;border-radius:3px');
